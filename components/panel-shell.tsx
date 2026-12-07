@@ -4,6 +4,7 @@ import {
   Activity,
   Archive,
   CalendarClock,
+  Database,
   ExternalLink,
   Folder,
   Gamepad2,
@@ -31,6 +32,7 @@ export type NavTabId =
   | "schedules"
   | "users"
   | "backups"
+  | "databases"
   | "network"
   | "startup"
   | "settings"
@@ -52,6 +54,7 @@ const iconMap: Record<NavTabId, ReactNode> = {
   schedules: <CalendarClock className="h-4 w-4" aria-hidden="true" />,
   users: <Users className="h-4 w-4" aria-hidden="true" />,
   backups: <Archive className="h-4 w-4" aria-hidden="true" />,
+  databases: <Database className="h-4 w-4" aria-hidden="true" />,
   network: <Network className="h-4 w-4" aria-hidden="true" />,
   startup: <Sliders className="h-4 w-4" aria-hidden="true" />,
   settings: <Settings className="h-4 w-4" aria-hidden="true" />,

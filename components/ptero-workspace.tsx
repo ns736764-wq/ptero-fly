@@ -12,6 +12,7 @@ import {
   CalendarClock,
   Clock,
   Cpu,
+  Database,
   Fingerprint,
   Folder,
   Gamepad2,
@@ -53,6 +54,7 @@ import {
   SystemStatusPanel,
   type ActivityItem,
   type AllocationItem,
+  type DatabaseItem,
   type ProviderItem,
   type ScheduleItem,
   type ServerMeta,
@@ -72,6 +74,7 @@ const InteractiveStartupTab = dynamic(() => import("./ptero-tabs").then((m) => m
 const InteractiveSettingsTab = dynamic(() => import("./ptero-tabs").then((m) => m.InteractiveSettingsTab));
 const InteractiveActivityTab = dynamic(() => import("./ptero-tabs").then((m) => m.InteractiveActivityTab));
 const InteractiveSubusersTab = dynamic(() => import("./ptero-tabs").then((m) => m.InteractiveSubusersTab));
+const InteractiveDatabasesTab = dynamic(() => import("./ptero-tabs").then((m) => m.InteractiveDatabasesTab));
 
 function stripAnsi(input: string) {
   return input.replace(/\x1b\[[0-9;]*[a-zA-Z]/g, "").replace(/\r/g, "");
@@ -96,6 +99,7 @@ type CachedServerSnapshot = {
   startup?: StartupData | null;
   activity?: ActivityItem[] | null;
   subusers?: SubuserItem[] | null;
+  databases?: DatabaseItem[] | null;
   logs?: string[];
 };
 
@@ -108,6 +112,7 @@ const navIconMap: Record<NavTabId, React.ReactNode> = {
   schedules: <CalendarClock className="h-4 w-4" aria-hidden="true" />,
   users: <Users className="h-4 w-4" aria-hidden="true" />,
   backups: <Archive className="h-4 w-4" aria-hidden="true" />,
+  databases: <Database className="h-4 w-4" aria-hidden="true" />,
   network: <Network className="h-4 w-4" aria-hidden="true" />,
   startup: <Sliders className="h-4 w-4" aria-hidden="true" />,
   settings: <Settings className="h-4 w-4" aria-hidden="true" />,
@@ -124,6 +129,7 @@ const navLabels: Record<NavTabId, string> = {
   schedules: "Schedules",
   users: "Subusers",
   backups: "Backups",
+  databases: "Databases",
   network: "Network",
   startup: "Startup",
   settings: "Settings",
@@ -163,6 +169,9 @@ export function PteroWorkspace({
     `[Ptero-fly]: Streaming console & live telemetry for ${activeServer.name} (#${activeServer.identifier})…`,
   ]);
   const [commandInput, setCommandInput] = useState("");
+  const [cmdHistory, setCmdHistory] = useState<string[]>([]);
+  const [historyIndex, setHistoryIndex] = useState(-1);
+  const [autoScroll, setAutoScroll] = useState(true);
   const [confirmStop, setConfirmStop] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
   const [toast, setToast] = useState<{ text: string; tone: "green" | "red" } | null>(null);
@@ -176,10 +185,12 @@ export function PteroWorkspace({
   const [startup, setStartup] = useState<StartupData | null>(null);
   const [activity, setActivity] = useState<ActivityItem[] | null>(null);
   const [subusers, setSubusers] = useState<SubuserItem[] | null>(null);
+  const [databases, setDatabases] = useState<DatabaseItem[] | null>(null);
   const [tabLoading, setTabLoading] = useState(false);
 
   const logBoxRef = useRef<HTMLDivElement | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
+  const dirReqIdRef = useRef(0);
   const perms = rolePermissions[activeServer.role];
   const canEditFiles = perms.includes("files.edit");
   const canManage = perms.includes("users.manage");
@@ -205,7 +216,7 @@ export function PteroWorkspace({
     ...(activeServer.hasToken
       ? (["files", "plugins", "schedules", "backups", "network"] as NavTabId[])
       : []),
-    ...(activeServer.hasToken && canManage ? (["startup", "users"] as NavTabId[]) : []),
+    ...(activeServer.hasToken && canManage ? (["databases", "startup", "users"] as NavTabId[]) : []),
     "settings",
     ...(activeServer.hasToken ? (["activity"] as NavTabId[]) : []),
   ];
@@ -296,6 +307,13 @@ export function PteroWorkspace({
             saveSnapshot({ subusers: d.subusers });
           }
         });
+      } else if (next === "databases" && databases === null) {
+        void fetchTabView("databases").then((d) => {
+          if (d?.databases) {
+            setDatabases(d.databases);
+            saveSnapshot({ databases: d.databases });
+          }
+        });
       }
     },
     [
@@ -306,6 +324,7 @@ export function PteroWorkspace({
       allocations,
       backups,
       canManage,
+      databases,
       dir,
       fetchTabView,
       files,
@@ -358,6 +377,7 @@ export function PteroWorkspace({
           if (snap.startup) setStartup(snap.startup);
           if (snap.activity) setActivity(snap.activity);
           if (snap.subusers) setSubusers(snap.subusers);
+          if (snap.databases) setDatabases(snap.databases);
           if (snap.logs && snap.logs.length > 0) setLogs(snap.logs);
         });
       }
@@ -386,6 +406,7 @@ export function PteroWorkspace({
             schedules?: ScheduleItem[] | null;
             activity?: ActivityItem[] | null;
             subusers?: SubuserItem[] | null;
+            databases?: DatabaseItem[] | null;
           } | null
         ) => {
           if (cancelled || !d) return;
@@ -439,6 +460,10 @@ export function PteroWorkspace({
           if (d.subusers) {
             setSubusers(d.subusers);
             patch.subusers = d.subusers;
+          }
+          if (d.databases) {
+            setDatabases(d.databases);
+            patch.databases = d.databases;
           }
           saveSnapshot(patch);
         }
@@ -663,12 +688,12 @@ export function PteroWorkspace({
   }, [activeServer.hasToken, activeServer.id, activeServer.role, autoLive]);
 
   useEffect(() => {
-    if (logBoxRef.current) {
+    if (autoScroll && logBoxRef.current) {
       logBoxRef.current.scrollTop = logBoxRef.current.scrollHeight;
     }
-  }, [logs]);
+  }, [autoScroll, logs]);
 
-  async function sendPower(signal: "start" | "restart" | "stop") {
+  async function sendPower(signal: "start" | "restart" | "stop" | "kill") {
     setConfirmStop(false);
     setToast(null);
     setActionBusy(true);
@@ -686,6 +711,8 @@ export function PteroWorkspace({
     const cmd = commandInput.trim();
     if (!cmd) return;
     setCommandInput("");
+    setCmdHistory((prev) => [cmd, ...prev.filter((c) => c !== cmd)].slice(0, 50));
+    setHistoryIndex(-1);
     setLogs((prev) => [...prev.slice(-240), `> ${cmd}`]);
 
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
@@ -927,22 +954,14 @@ export function PteroWorkspace({
                 {servers.map((srv) => {
                   const isCurrent = srv.id === activeServer.id;
                   return (
-                    <div
+                    <button
                       key={srv.id}
-                      role="button"
-                      tabIndex={0}
+                      type="button"
                       onClick={() => {
                         if (isCurrent) switchTab("terminal");
                         else router.push(`/?server=${encodeURIComponent(srv.id)}&tab=terminal`);
                       }}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          if (isCurrent) switchTab("terminal");
-                          else router.push(`/?server=${encodeURIComponent(srv.id)}&tab=terminal`);
-                        }
-                      }}
-                      className="group relative flex cursor-pointer items-center justify-between gap-4 overflow-hidden rounded-2xl border border-[#23283b] bg-[#0e111a]/90 p-4 pl-5 shadow-lg shadow-black/25 backdrop-blur-md transition-all duration-150 hover:-translate-y-0.5 hover:border-orange-500/45 hover:bg-[#131724]"
+                      className="group relative flex w-full cursor-pointer items-center justify-between gap-4 overflow-hidden rounded-2xl border border-[#23283b] bg-[#0e111a]/90 p-4 pl-5 text-left shadow-lg shadow-black/25 backdrop-blur-md transition-all duration-150 hover:-translate-y-0.5 hover:border-orange-500/45 hover:bg-[#131724] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
                     >
                       <span
                         className="absolute bottom-0 left-0 top-0 w-1 bg-orange-500 transition-opacity group-hover:opacity-100"
@@ -964,7 +983,7 @@ export function PteroWorkspace({
                       <span className="text-xs font-medium text-slate-400 transition-colors group-hover:text-orange-300">
                         Open Panel →
                       </span>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
@@ -1069,10 +1088,20 @@ export function PteroWorkspace({
                       </Button>
                     )}
                     {confirmStop && (
-                      <div className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/45 bg-rose-950/60 px-2.5 py-1">
+                      <div className="inline-flex flex-wrap items-center gap-1.5 rounded-full border border-rose-500/45 bg-rose-950/60 px-2.5 py-1">
                         <span className="text-xs text-rose-200">Stop?</span>
                         <Button type="button" variant="danger" size="sm" className="h-7 rounded-full px-3" onClick={() => void sendPower("stop")}>
                           Confirm
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="danger"
+                          size="sm"
+                          title="Force kill server process immediately"
+                          className="h-7 rounded-full bg-rose-700 px-3 hover:bg-rose-600"
+                          onClick={() => void sendPower("kill")}
+                        >
+                          Force Kill
                         </Button>
                         <Button type="button" variant="ghost" size="sm" className="h-7 rounded-full px-2" onClick={() => setConfirmStop(false)}>
                           Cancel
@@ -1085,7 +1114,7 @@ export function PteroWorkspace({
 
               <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
                 <div className="flex flex-col overflow-hidden rounded-2xl border border-[#23283b] bg-[#07090f]/95 shadow-xl shadow-black/40 backdrop-blur-md xl:col-span-9">
-                  <div className="flex items-center justify-between gap-2 border-b border-[#1d2233] bg-[#0b0e17] px-4 py-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1d2233] bg-[#0b0e17] px-4 py-2.5">
                     <div className="flex items-center gap-2">
                       <span className="h-2.5 w-2.5 rounded-full bg-rose-500/80" aria-hidden="true" />
                       <span className="h-2.5 w-2.5 rounded-full bg-amber-400/80" aria-hidden="true" />
@@ -1094,23 +1123,40 @@ export function PteroWorkspace({
                         container@ptero-fly ~ {displayedMode === "websocket" ? "live console stream" : "console"}
                       </span>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void fetch(`/api/servers/${encodeURIComponent(activeServer.id)}/panel?view=logs`, { cache: "no-store" })
-                          .then((r) => (r.ok ? r.json() : null))
-                          .then((d: { logs?: string[] } | null) => {
-                            if (d?.logs) {
-                              setLogs(d.logs);
-                              saveSnapshot({ logs: d.logs });
-                            }
-                          });
-                      }}
-                      className="inline-flex cursor-pointer items-center gap-1 text-xs text-orange-300 hover:text-orange-200"
-                    >
-                      <RefreshCw className="h-3 w-3" aria-hidden="true" />
-                      <span>Reload Logs</span>
-                    </button>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setAutoScroll((v) => !v)}
+                        aria-pressed={autoScroll}
+                        className="cursor-pointer rounded-md border border-[#23283b] bg-[#121623] px-2 py-0.5 text-[11px] text-slate-300 hover:border-orange-500/45 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+                      >
+                        {autoScroll ? "Auto-scroll: On" : "Auto-scroll: Locked"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setLogs([])}
+                        className="cursor-pointer rounded-md border border-[#23283b] bg-[#121623] px-2 py-0.5 text-[11px] text-slate-300 hover:border-orange-500/45 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+                      >
+                        Clear
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void fetch(`/api/servers/${encodeURIComponent(activeServer.id)}/panel?view=logs`, { cache: "no-store" })
+                            .then((r) => (r.ok ? r.json() : null))
+                            .then((d: { logs?: string[] } | null) => {
+                              if (d?.logs) {
+                                setLogs(d.logs);
+                                saveSnapshot({ logs: d.logs });
+                              }
+                            });
+                        }}
+                        className="inline-flex cursor-pointer items-center gap-1 text-xs text-orange-300 hover:text-orange-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+                      >
+                        <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                        <span>Reload Logs</span>
+                      </button>
+                    </div>
                   </div>
 
                   <div ref={logBoxRef} className="h-[340px] overflow-y-auto p-4 font-mono text-xs leading-6 text-slate-200 scrollbar sm:h-[380px]">
@@ -1148,9 +1194,31 @@ export function PteroWorkspace({
                         <div className="flex flex-1 items-center rounded-xl border border-[#272d40] bg-[#06080d] px-3 focus-within:border-orange-500 focus-within:ring-2 focus-within:ring-orange-500/25">
                           <span className="mr-2 font-mono text-sm font-semibold text-orange-400">&raquo;</span>
                           <input
+                            aria-label="Server console command"
                             value={commandInput}
-                            onChange={(e) => setCommandInput(e.target.value)}
-                            placeholder="Type a command..."
+                            onChange={(e) => {
+                              setCommandInput(e.target.value);
+                              setHistoryIndex(-1);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "ArrowUp" && cmdHistory.length > 0) {
+                                e.preventDefault();
+                                const nextIdx = Math.min(cmdHistory.length - 1, historyIndex + 1);
+                                setHistoryIndex(nextIdx);
+                                setCommandInput(cmdHistory[nextIdx] || "");
+                              } else if (e.key === "ArrowDown") {
+                                e.preventDefault();
+                                const nextIdx = historyIndex - 1;
+                                if (nextIdx < 0) {
+                                  setHistoryIndex(-1);
+                                  setCommandInput("");
+                                } else {
+                                  setHistoryIndex(nextIdx);
+                                  setCommandInput(cmdHistory[nextIdx] || "");
+                                }
+                              }
+                            }}
+                            placeholder="Type a command (↑/↓ history)..."
                             maxLength={512}
                             required
                             className="h-10 w-full bg-transparent font-mono text-sm text-white placeholder:text-slate-500 focus:outline-none"
@@ -1233,16 +1301,20 @@ export function PteroWorkspace({
               loading={tabLoading}
               canEdit={canEditFiles}
               onNavigate={(nextDir) => {
+                const reqId = ++dirReqIdRef.current;
                 setDir(nextDir);
                 setFiles(null);
                 void fetchTabView("files", `&dir=${encodeURIComponent(nextDir)}`).then((d) => {
+                  if (reqId !== dirReqIdRef.current) return;
                   const nextItems = Array.isArray(d?.items) ? d.items : [];
                   setFiles(nextItems);
                   if (nextDir === "/" && nextItems.length > 0) saveSnapshot({ files: nextItems });
                 });
               }}
               onRefresh={() => {
+                const reqId = ++dirReqIdRef.current;
                 void fetchTabView("files", `&dir=${encodeURIComponent(dir)}`).then((d) => {
+                  if (reqId !== dirReqIdRef.current) return;
                   const nextItems = Array.isArray(d?.items) ? d.items : [];
                   setFiles(nextItems);
                   if (dir === "/" && nextItems.length > 0) saveSnapshot({ files: nextItems });
@@ -1296,6 +1368,23 @@ export function PteroWorkspace({
                   if (d?.subusers) {
                     setSubusers(d.subusers);
                     saveSnapshot({ subusers: d.subusers });
+                  }
+                });
+              }}
+              onPost={postPanelOp}
+            />
+          )}
+
+          {activeTab === "databases" && (
+            <InteractiveDatabasesTab
+              databases={databases}
+              loading={tabLoading}
+              canManage={canManage}
+              onRefresh={() => {
+                void fetchTabView("databases").then((d) => {
+                  if (d?.databases) {
+                    setDatabases(d.databases);
+                    saveSnapshot({ databases: d.databases });
                   }
                 });
               }}

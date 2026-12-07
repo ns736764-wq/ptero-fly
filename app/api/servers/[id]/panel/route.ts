@@ -46,9 +46,12 @@ const viewPermissions: Record<string, Permission> = {
   logs: "console.view",
   files: "files.view",
   fileContent: "files.view",
+  fileDownload: "files.view",
+  fileUploadUrl: "files.edit",
   plugins: "files.view",
   backups: "backups.view",
   backupDownload: "backups.view",
+  databases: "users.manage",
   subusers: "users.manage",
   startup: "users.manage",
 };
@@ -96,6 +99,7 @@ export async function GET(
         schedulesRes,
         activityRes,
         subusersRes,
+        databasesRes,
       ] = await Promise.allSettled([
         timedClientGet(server, ""),
         timedClientGet(server, "/resources"),
@@ -107,6 +111,7 @@ export async function GET(
         clientApi(server, "/schedules"),
         clientApi(server, "/activity"),
         permissions.includes("users.manage") ? clientApi(server, "/users") : null,
+        permissions.includes("users.manage") ? clientApi(server, "/databases?include=password") : null,
       ]);
 
       const metaTimed = metaRes.status === "fulfilled" ? metaRes.value : null;
@@ -123,6 +128,7 @@ export async function GET(
         schedules: schedulesRes.status === "fulfilled" ? schedulesRes.value?.data || [] : null,
         activity: activityRes.status === "fulfilled" ? activityRes.value?.data || null : null,
         subusers: subusersRes.status === "fulfilled" ? subusersRes.value?.data || null : null,
+        databases: databasesRes.status === "fulfilled" ? databasesRes.value?.data || null : null,
       });
 
       const cookie = sealAccessCookie(userId, id, server, role);
@@ -167,7 +173,29 @@ export async function GET(
       if (content === null) {
         return NextResponse.json({ error: "Unable to read file" }, { status: 404 });
       }
+      if (content.length > 1_048_576) {
+        return NextResponse.json(
+          { error: "File exceeds 1 MiB browser editor limit — use Download instead." },
+          { status: 413 }
+        );
+      }
       return NextResponse.json({ file, content });
+    }
+
+    if (view === "fileDownload") {
+      const file = safePath(url.searchParams.get("file"));
+      const data = await clientApi(server, "/files/download?file=" + encodeURIComponent(file));
+      return NextResponse.json({ url: data?.attributes?.url || null });
+    }
+
+    if (view === "fileUploadUrl") {
+      const data = await clientApi(server, "/files/upload");
+      return NextResponse.json({ url: data?.attributes?.url || null });
+    }
+
+    if (view === "databases") {
+      const data = await clientApi(server, "/databases?include=password");
+      return NextResponse.json({ databases: data?.data || null });
     }
 
     if (view === "plugins") {
@@ -241,9 +269,14 @@ export async function POST(
       createFolder: "files.edit",
       renameFile: "files.edit",
       deleteFiles: "files.edit",
+      copyFile: "files.edit",
+      compressFiles: "files.edit",
+      decompressFile: "files.edit",
       installPlugin: "files.edit",
       createBackup: "backups.create",
       deleteBackup: "backups.create",
+      restoreBackup: "backups.create",
+      toggleBackupLock: "backups.create",
       updateVariable: "users.manage",
       renameServer: "users.manage",
       setDockerImage: "users.manage",
@@ -253,10 +286,18 @@ export async function POST(
       deleteSubuser: "users.manage",
       createAllocation: "users.manage",
       setPrimaryAllocation: "users.manage",
+      updateAllocationNotes: "users.manage",
       deleteAllocation: "users.manage",
       createSchedule: "users.manage",
+      updateSchedule: "users.manage",
       executeSchedule: "users.manage",
       deleteSchedule: "users.manage",
+      createScheduleTask: "users.manage",
+      updateScheduleTask: "users.manage",
+      deleteScheduleTask: "users.manage",
+      createDatabase: "users.manage",
+      rotateDatabasePassword: "users.manage",
+      deleteDatabase: "users.manage",
     };
 
     let required: Permission | undefined = permMap[op];
@@ -329,6 +370,29 @@ export async function POST(
         await clientApiRequest(server, "POST", "/files/delete", { root, files });
         return NextResponse.json({ ok: true });
       }
+      case "copyFile": {
+        const location = safePath(body.location);
+        await clientApiRequest(server, "POST", "/files/copy", { location });
+        return NextResponse.json({ ok: true });
+      }
+      case "compressFiles": {
+        const root = safePath(body.root || "/");
+        const files = body.files;
+        if (!Array.isArray(files) || !files.length || !files.every(validName)) {
+          return NextResponse.json({ error: "Invalid file names" }, { status: 400 });
+        }
+        const data = await clientApiRequest(server, "POST", "/files/compress", { root, files }, "application/json", 25000);
+        return NextResponse.json({ ok: true, archive: data });
+      }
+      case "decompressFile": {
+        const root = safePath(body.root || "/");
+        const file = typeof body.file === "string" ? body.file.trim() : null;
+        if (!validName(file)) {
+          return NextResponse.json({ error: "Invalid archive name" }, { status: 400 });
+        }
+        await clientApiRequest(server, "POST", "/files/decompress", { root, file }, "application/json", 25000);
+        return NextResponse.json({ ok: true });
+      }
       case "installPlugin": {
         const fileUrl = safePluginDownloadUrl(body.url);
         const filename = String(body.filename || "").trim();
@@ -363,6 +427,22 @@ export async function POST(
         }
         await clientApiRequest(server, "DELETE", `/backups/${uuid}`);
         return NextResponse.json({ ok: true });
+      }
+      case "restoreBackup": {
+        const uuid = String(body.uuid || "").trim();
+        if (!/^[a-zA-Z0-9-]+$/.test(uuid)) {
+          return NextResponse.json({ error: "Invalid backup ID" }, { status: 400 });
+        }
+        await clientApiRequest(server, "POST", `/backups/${uuid}/restore`, { truncate: Boolean(body.truncate) });
+        return NextResponse.json({ ok: true });
+      }
+      case "toggleBackupLock": {
+        const uuid = String(body.uuid || "").trim();
+        if (!/^[a-zA-Z0-9-]+$/.test(uuid)) {
+          return NextResponse.json({ error: "Invalid backup ID" }, { status: 400 });
+        }
+        const data = await clientApiRequest(server, "POST", `/backups/${uuid}/lock`, {});
+        return NextResponse.json({ ok: true, backup: data });
       }
       case "updateVariable": {
         const key = String(body.key || "").trim();
@@ -436,6 +516,15 @@ export async function POST(
         await clientApiRequest(server, "POST", `/network/allocations/${allocId}/primary`, {});
         return NextResponse.json({ ok: true });
       }
+      case "updateAllocationNotes": {
+        const allocId = Number(body.allocationId);
+        if (!Number.isInteger(allocId) || allocId <= 0) {
+          return NextResponse.json({ error: "Invalid allocation ID" }, { status: 400 });
+        }
+        const notes = String(body.notes ?? "").slice(0, 255);
+        await clientApiRequest(server, "POST", `/network/allocations/${allocId}`, { notes });
+        return NextResponse.json({ ok: true });
+      }
       case "deleteAllocation": {
         const allocId = Number(body.allocationId);
         if (!Number.isInteger(allocId) || allocId <= 0) {
@@ -473,6 +562,94 @@ export async function POST(
           return NextResponse.json({ error: "Invalid schedule ID" }, { status: 400 });
         }
         await clientApiRequest(server, "DELETE", `/schedules/${scheduleId}`);
+        return NextResponse.json({ ok: true });
+      }
+      case "updateSchedule": {
+        const scheduleId = Number(body.scheduleId);
+        if (!Number.isInteger(scheduleId) || scheduleId <= 0) {
+          return NextResponse.json({ error: "Invalid schedule ID" }, { status: 400 });
+        }
+        const name = String(body.name || "").trim();
+        if (!name) return NextResponse.json({ error: "Schedule name required" }, { status: 400 });
+        const data = await clientApiRequest(server, "POST", `/schedules/${scheduleId}`, {
+          name,
+          minute: String(body.minute || "0"),
+          hour: String(body.hour || "0"),
+          day_of_month: String(body.day_of_month || "*"),
+          month: String(body.month || "*"),
+          day_of_week: String(body.day_of_week || "*"),
+          is_active: Boolean(body.is_active),
+          only_when_online: Boolean(body.only_when_online),
+        });
+        return NextResponse.json({ ok: true, schedule: data });
+      }
+      case "createScheduleTask": {
+        const scheduleId = Number(body.scheduleId);
+        if (!Number.isInteger(scheduleId) || scheduleId <= 0) {
+          return NextResponse.json({ error: "Invalid schedule ID" }, { status: 400 });
+        }
+        const action = String(body.action || "").trim();
+        if (!["command", "power", "backup"].includes(action)) {
+          return NextResponse.json({ error: "Invalid task action" }, { status: 400 });
+        }
+        const data = await clientApiRequest(server, "POST", `/schedules/${scheduleId}/tasks`, {
+          action,
+          payload: String(body.payload ?? ""),
+          time_offset: Math.max(0, Math.min(900, Number(body.time_offset) || 0)),
+          continue_on_failure: Boolean(body.continue_on_failure),
+        });
+        return NextResponse.json({ ok: true, task: data });
+      }
+      case "updateScheduleTask": {
+        const scheduleId = Number(body.scheduleId);
+        const taskId = Number(body.taskId);
+        if (!Number.isInteger(scheduleId) || scheduleId <= 0 || !Number.isInteger(taskId) || taskId <= 0) {
+          return NextResponse.json({ error: "Invalid schedule or task ID" }, { status: 400 });
+        }
+        const action = String(body.action || "").trim();
+        if (!["command", "power", "backup"].includes(action)) {
+          return NextResponse.json({ error: "Invalid task action" }, { status: 400 });
+        }
+        const data = await clientApiRequest(server, "POST", `/schedules/${scheduleId}/tasks/${taskId}`, {
+          action,
+          payload: String(body.payload ?? ""),
+          time_offset: Math.max(0, Math.min(900, Number(body.time_offset) || 0)),
+          continue_on_failure: Boolean(body.continue_on_failure),
+        });
+        return NextResponse.json({ ok: true, task: data });
+      }
+      case "deleteScheduleTask": {
+        const scheduleId = Number(body.scheduleId);
+        const taskId = Number(body.taskId);
+        if (!Number.isInteger(scheduleId) || scheduleId <= 0 || !Number.isInteger(taskId) || taskId <= 0) {
+          return NextResponse.json({ error: "Invalid schedule or task ID" }, { status: 400 });
+        }
+        await clientApiRequest(server, "DELETE", `/schedules/${scheduleId}/tasks/${taskId}`);
+        return NextResponse.json({ ok: true });
+      }
+      case "createDatabase": {
+        const database = String(body.database || "").trim().slice(0, 48);
+        const remote = String(body.remote || "%").trim().slice(0, 64) || "%";
+        if (!/^[a-zA-Z0-9_]+$/.test(database)) {
+          return NextResponse.json({ error: "Database name must use letters, numbers, or underscores" }, { status: 400 });
+        }
+        const data = await clientApiRequest(server, "POST", "/databases", { database, remote });
+        return NextResponse.json({ ok: true, database: data });
+      }
+      case "rotateDatabasePassword": {
+        const databaseId = String(body.databaseId || "").trim();
+        if (!/^[a-zA-Z0-9-]+$/.test(databaseId)) {
+          return NextResponse.json({ error: "Invalid database ID" }, { status: 400 });
+        }
+        const data = await clientApiRequest(server, "POST", `/databases/${databaseId}/rotate-password`, {});
+        return NextResponse.json({ ok: true, database: data });
+      }
+      case "deleteDatabase": {
+        const databaseId = String(body.databaseId || "").trim();
+        if (!/^[a-zA-Z0-9-]+$/.test(databaseId)) {
+          return NextResponse.json({ error: "Invalid database ID" }, { status: 400 });
+        }
+        await clientApiRequest(server, "DELETE", `/databases/${databaseId}`);
         return NextResponse.json({ ok: true });
       }
       default:

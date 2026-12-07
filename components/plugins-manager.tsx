@@ -11,6 +11,7 @@ import {
   ChevronUp,
   Download,
   ExternalLink,
+  Filter,
   Loader2,
   Package,
   RefreshCw,
@@ -46,6 +47,20 @@ function formatDownloads(n: number) {
 type SelectOption = { value: string; label: string; tag?: string };
 type SelectGroup = { label?: string; options: SelectOption[] };
 
+function matchesInstalledPlugin(slug: string, installedNamesLower: string[]): boolean {
+  const cleanSlug = slug.toLowerCase().replace(/\.jar$/i, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  if (!cleanSlug) return false;
+  return installedNamesLower.some((jarName) => {
+    const base = jarName.replace(/\.jar$/i, "");
+    if (cleanSlug.length < 4) {
+      return base === cleanSlug || base.startsWith(`${cleanSlug}-`) || base.startsWith(`${cleanSlug}_`) || base.startsWith(`${cleanSlug}.`);
+    }
+    const tokens = base.split(/[^a-z0-9]+/).filter(Boolean);
+    const slugParts = cleanSlug.split("-").filter(Boolean);
+    return slugParts.every((p) => tokens.some((t) => t === p || t.startsWith(p)));
+  });
+}
+
 function ThemedSelect({
   value,
   onChange,
@@ -65,7 +80,21 @@ function ThemedSelect({
 }) {
   const [open, setOpen] = useState(false);
   const [customInput, setCustomInput] = useState("");
+  const [activeIndex, setActiveIndex] = useState(-1);
   const containerRef = useRef<HTMLDivElement>(null);
+  const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  const flatOptions = useMemo(() => groups.flatMap((g) => g.options), [groups]);
+  const indexedGroups = useMemo(() => {
+    const startOffsets = groups.reduce<number[]>((acc, g, idx) => {
+      acc.push(idx === 0 ? 0 : acc[idx - 1] + groups[idx - 1].options.length);
+      return acc;
+    }, []);
+    return groups.map((g, gi) => ({
+      ...g,
+      options: g.options.map((opt, oi) => ({ ...opt, flatIndex: startOffsets[gi] + oi })),
+    }));
+  }, [groups]);
 
   useEffect(() => {
     if (!open) return;
@@ -87,12 +116,51 @@ function ThemedSelect({
 
   const selectedLabel = useMemo(() => {
     if (!value) return placeholder;
-    for (const g of groups) {
-      const found = g.options.find((o) => o.value === value);
-      if (found) return found.label;
+    const found = flatOptions.find((o) => o.value === value);
+    return found ? found.label : value;
+  }, [flatOptions, placeholder, value]);
+
+  function openMenu() {
+    const idx = Math.max(
+      0,
+      flatOptions.findIndex((o) => o.value === value)
+    );
+    setActiveIndex(idx);
+    setOpen(true);
+  }
+
+  function moveSelection(delta: number) {
+    if (flatOptions.length === 0) return;
+    setActiveIndex((prev) => {
+      const next = prev < 0 ? 0 : (prev + delta + flatOptions.length) % flatOptions.length;
+      optionRefs.current[next]?.focus();
+      return next;
+    });
+  }
+
+  function handleMenuKeyDown(e: React.KeyboardEvent) {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (!open) openMenu();
+      else moveSelection(1);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!open) openMenu();
+      else moveSelection(-1);
+    } else if (e.key === "Home" && open) {
+      e.preventDefault();
+      setActiveIndex(0);
+      optionRefs.current[0]?.focus();
+    } else if (e.key === "End" && open && flatOptions.length > 0) {
+      e.preventDefault();
+      const last = flatOptions.length - 1;
+      setActiveIndex(last);
+      optionRefs.current[last]?.focus();
+    } else if (e.key === "Escape" && open) {
+      e.preventDefault();
+      setOpen(false);
     }
-    return value;
-  }, [groups, placeholder, value]);
+  }
 
   function applyCustom() {
     const trimmed = customInput.trim();
@@ -103,14 +171,14 @@ function ThemedSelect({
   }
 
   return (
-    <div ref={containerRef} className={`relative ${className}`}>
+    <div ref={containerRef} className={`relative ${className}`} onKeyDown={handleMenuKeyDown}>
       <button
         type="button"
         aria-label={ariaLabel}
         aria-haspopup="listbox"
         aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
-        className={`flex h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 text-xs transition-colors ${
+        onClick={() => (open ? setOpen(false) : openMenu())}
+        className={`flex h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400/70 ${
           open
             ? "border-orange-500/70 bg-[#0b0e17] text-white ring-2 ring-orange-500/20"
             : "border-[#272d40] bg-[#07090f] text-white hover:border-[#37405c]"
@@ -133,21 +201,23 @@ function ThemedSelect({
             <div className="flex items-center gap-1.5 border-b border-[#1f2436] bg-[#080a11] p-2">
               <input
                 type="text"
+                aria-label="Custom Minecraft version"
                 value={customInput}
                 onChange={(e) => setCustomInput(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
                     e.preventDefault();
+                    e.stopPropagation();
                     applyCustom();
                   }
                 }}
                 placeholder="Custom (e.g. 1.21.5)"
-                className="h-7 min-w-0 flex-1 rounded-lg border border-[#272d40] bg-[#07090f] px-2 font-mono text-[11px] text-white placeholder:text-slate-500 focus:border-orange-500/70 focus:outline-none"
+                className="h-7 min-w-0 flex-1 rounded-lg border border-[#272d40] bg-[#07090f] px-2 font-mono text-[11px] text-white placeholder:text-slate-500 focus:border-orange-500/70 focus:outline-none focus:ring-1 focus:ring-orange-400"
               />
               <button
                 type="button"
                 onClick={applyCustom}
-                className="h-7 shrink-0 cursor-pointer rounded-lg bg-orange-700 px-2 text-[11px] font-semibold text-white hover:bg-orange-600"
+                className="h-7 shrink-0 cursor-pointer rounded-lg bg-orange-700 px-2 text-[11px] font-semibold text-white hover:bg-orange-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
               >
                 Use
               </button>
@@ -155,7 +225,7 @@ function ThemedSelect({
           )}
 
           <div className="max-h-64 overflow-y-auto p-1.5">
-            {groups.map((group, gi) => (
+            {indexedGroups.map((group, gi) => (
               <div key={group.label || `group-${gi}`} className={gi > 0 ? "mt-1.5 border-t border-[#1c2030] pt-1.5" : ""}>
                 {group.label && (
                   <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
@@ -163,21 +233,29 @@ function ThemedSelect({
                   </div>
                 )}
                 {group.options.map((opt) => {
+                  const myIndex = opt.flatIndex;
                   const active = opt.value === value;
+                  const highlighted = activeIndex === myIndex;
                   return (
                     <button
                       key={`${group.label || "root"}-${opt.value || "all"}`}
+                      ref={(el) => {
+                        optionRefs.current[myIndex] = el;
+                      }}
                       type="button"
                       role="option"
                       aria-selected={active}
+                      onMouseEnter={() => setActiveIndex(myIndex)}
                       onClick={() => {
                         onChange(opt.value);
                         setOpen(false);
                       }}
-                      className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors ${
+                      className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 ${
                         active
                           ? "bg-orange-600/15 font-semibold text-orange-200"
-                          : "text-slate-300 hover:bg-[#141927] hover:text-white"
+                          : highlighted
+                            ? "bg-[#141927] text-white"
+                            : "text-slate-300 hover:bg-[#141927] hover:text-white"
                       }`}
                     >
                       <span className="truncate">{opt.label}</span>
@@ -228,7 +306,12 @@ export function PluginsManager({
   });
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
+  const [showMobileFilters, setShowMobileFilters] = useState(false);
+  const [confirmDeleteName, setConfirmDeleteName] = useState<string | null>(null);
   const libraryTopRef = useRef<HTMLDivElement>(null);
+  const searchAbortRef = useRef<AbortController | null>(null);
+  const searchReqIdRef = useRef(0);
+  const modalDialogRef = useRef<HTMLDialogElement>(null);
 
   const [results, setResults] = useState<CatalogPlugin[]>([]);
   const [searching, setSearching] = useState(true);
@@ -239,6 +322,7 @@ export function PluginsManager({
     plugin: CatalogPlugin;
     versions: CatalogVersion[];
     loading: boolean;
+    error?: string | null;
   } | null>(null);
 
   const [pluginModal, setPluginModal] = useState<{
@@ -262,9 +346,10 @@ export function PluginsManager({
   );
 
   useEffect(() => {
+    const controller = new AbortController();
     let cancelled = false;
 
-    void fetch("/api/plugins/catalog?action=game_versions")
+    void fetch("/api/plugins/catalog?action=game_versions", { signal: controller.signal })
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { releases?: string[]; betas?: string[] } | null) => {
         if (cancelled || !data) return;
@@ -288,10 +373,10 @@ export function PluginsManager({
         setSearching(false);
       });
     } else {
-      void fetch(initUrl)
+      void fetch(initUrl, { signal: controller.signal })
         .then((res) => (res.ok ? res.json() : null))
         .then((data: { plugins?: CatalogPlugin[]; page?: number; totalPages?: number } | null) => {
-          if (cancelled) return;
+          if (cancelled || searchReqIdRef.current > 0) return;
           const plugins = data?.plugins || [];
           const p = data?.page || 1;
           const tp = data?.totalPages || 1;
@@ -301,15 +386,18 @@ export function PluginsManager({
           setTotalPages(tp);
         })
         .catch(() => {
-          if (!cancelled) setCatalogError("Unable to reach plugin catalog.");
+          if (!cancelled && !controller.signal.aborted && searchReqIdRef.current === 0) {
+            setCatalogError("Unable to reach plugin catalog.");
+          }
         })
         .finally(() => {
-          if (!cancelled) setSearching(false);
+          if (!cancelled && searchReqIdRef.current === 0) setSearching(false);
         });
     }
 
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, []);
 
@@ -321,6 +409,11 @@ export function PluginsManager({
       nextVersion = gameVersion,
       nextPage = 1
     ) => {
+      const reqId = ++searchReqIdRef.current;
+      searchAbortRef.current?.abort();
+      const controller = new AbortController();
+      searchAbortRef.current = controller;
+
       setCatalogError(null);
       setNeedsCfKey(false);
       setPage(nextPage);
@@ -346,7 +439,8 @@ export function PluginsManager({
 
       setSearching(true);
       try {
-        const res = await fetch(url);
+        const res = await fetch(url, { signal: controller.signal });
+        if (reqId !== searchReqIdRef.current) return;
         const data = (await res.json()) as {
           plugins?: CatalogPlugin[];
           page?: number;
@@ -354,6 +448,7 @@ export function PluginsManager({
           needsKey?: boolean;
           error?: string;
         };
+        if (reqId !== searchReqIdRef.current) return;
 
         if (data.needsKey) {
           setNeedsCfKey(true);
@@ -375,9 +470,13 @@ export function PluginsManager({
         setPage(p);
         setTotalPages(tp);
       } catch {
-        setCatalogError("Unable to reach plugin catalog.");
+        if (!controller.signal.aborted && reqId === searchReqIdRef.current) {
+          setCatalogError("Unable to reach plugin catalog.");
+        }
       } finally {
-        setSearching(false);
+        if (reqId === searchReqIdRef.current) {
+          setSearching(false);
+        }
       }
     },
     [gameVersion, loader, query, source]
@@ -401,12 +500,35 @@ export function PluginsManager({
   }
 
   useEffect(() => {
-    if (!pluginModal) return;
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") setPluginModal(null);
+    const dialog = modalDialogRef.current;
+    if (!dialog) return;
+    if (pluginModal) {
+      if (!dialog.open) dialog.showModal();
+    } else if (dialog.open) {
+      dialog.close();
     }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [pluginModal]);
+
+  useEffect(() => {
+    const dialog = modalDialogRef.current;
+    if (!dialog || "closedBy" in HTMLDialogElement.prototype) return;
+    let pressedOutside = false;
+    const isOutside = (e: PointerEvent) => {
+      const r = dialog.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    const onDown = (e: PointerEvent) => {
+      pressedOutside = isOutside(e);
+    };
+    const onUp = (e: PointerEvent) => {
+      if (pressedOutside && isOutside(e)) dialog.close();
+    };
+    dialog.addEventListener("pointerdown", onDown);
+    dialog.addEventListener("pointerup", onUp);
+    return () => {
+      dialog.removeEventListener("pointerdown", onDown);
+      dialog.removeEventListener("pointerup", onUp);
+    };
   }, [pluginModal]);
 
   async function openPluginModal(plugin: CatalogPlugin) {
@@ -531,7 +653,7 @@ export function PluginsManager({
   }
 
   async function openVersions(plugin: CatalogPlugin) {
-    setVersionPicker({ plugin, versions: [], loading: true });
+    setVersionPicker({ plugin, versions: [], loading: true, error: null });
     try {
       const params = new URLSearchParams({
         action: "versions",
@@ -540,17 +662,32 @@ export function PluginsManager({
       });
       if (loader) params.set("loader", loader);
       if (gameVersion) params.set("gameVersion", gameVersion);
-      const res = await fetch(`/api/plugins/catalog?${params.toString()}`, { cache: "no-store" });
-      const data = (await res.json()) as { versions?: CatalogVersion[] };
-      setVersionPicker({ plugin, versions: data.versions || [], loading: false });
+      const res = await fetch(`/api/plugins/catalog?${params.toString()}`);
+      const data = (await res.json()) as { versions?: CatalogVersion[]; error?: string };
+      if (!res.ok) {
+        setVersionPicker({
+          plugin,
+          versions: [],
+          loading: false,
+          error: data.error || `Failed to load versions (${res.status})`,
+        });
+        return;
+      }
+      setVersionPicker({ plugin, versions: data.versions || [], loading: false, error: null });
     } catch {
-      setVersionPicker({ plugin, versions: [], loading: false });
+      setVersionPicker({
+        plugin,
+        versions: [],
+        loading: false,
+        error: "Unable to reach plugin catalog.",
+      });
     }
   }
 
   async function deleteInstalled(filename: string) {
     if (isPreview || !onPost) return;
     setStatusMsg(null);
+    setConfirmDeleteName(null);
     const res = await onPost({ op: "deleteFiles", root: "/plugins", files: [filename] });
     if (res.ok) {
       setStatusMsg({ text: `Removed ${filename} from /plugins.`, tone: "green" });
@@ -634,14 +771,35 @@ export function PluginsManager({
                       <div className="flex shrink-0 items-center gap-2">
                         {size && <span className="font-mono text-[11px] text-slate-400 tabular-nums">{size}</span>}
                         {canEdit && !isPreview && (
-                          <button
-                            type="button"
-                            onClick={() => void deleteInstalled(a.name)}
-                            aria-label={`Delete ${a.name}`}
-                            className="cursor-pointer rounded-md p-1 text-slate-400 hover:bg-rose-500/15 hover:text-rose-300"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          </button>
+                          confirmDeleteName === a.name ? (
+                            <div className="flex items-center gap-1">
+                              <Button
+                                type="button"
+                                variant="danger"
+                                size="sm"
+                                onClick={() => void deleteInstalled(a.name)}
+                              >
+                                Confirm
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => setConfirmDeleteName(null)}
+                              >
+                                Cancel
+                              </Button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteName(a.name)}
+                              aria-label={`Delete ${a.name}`}
+                              className="cursor-pointer rounded-md p-1 text-slate-400 hover:bg-rose-500/15 hover:text-rose-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          )
                         )}
                       </div>
                     </div>
@@ -708,16 +866,29 @@ export function PluginsManager({
             e.preventDefault();
             void runSearch(source, query, loader, gameVersion);
           }}
-          className="grid grid-cols-1 gap-2.5 md:grid-cols-12"
+          className="grid grid-cols-1 gap-2.5 sm:grid-cols-12"
         >
-          <div className="flex items-center rounded-xl border border-[#272d40] bg-[#07090f] px-3 md:col-span-6">
-            <Search className="mr-2 h-4 w-4 text-slate-400" aria-hidden="true" />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={`Search ${SOURCE_LABELS[source]} plugins (e.g. LuckPerms, EssentialsX, ViaVersion)…`}
-              className="h-10 w-full bg-transparent text-sm text-white placeholder:text-slate-500 focus:outline-none"
-            />
+          <div className="flex items-center gap-2 sm:col-span-6">
+            <div className="flex flex-1 items-center rounded-xl border border-[#272d40] bg-[#07090f] px-3 focus-within:border-orange-500/60 focus-within:ring-2 focus-within:ring-orange-400/25">
+              <Search className="mr-2 h-4 w-4 text-slate-400" aria-hidden="true" />
+              <input
+                aria-label="Search plugins"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={`Search ${SOURCE_LABELS[source]} plugins (e.g. LuckPerms, EssentialsX, ViaVersion)…`}
+                className="h-10 w-full bg-transparent text-sm text-white placeholder:text-slate-500 focus:outline-none"
+              />
+            </div>
+            <button
+              type="button"
+              aria-label="Toggle plugin filters"
+              aria-expanded={showMobileFilters}
+              onClick={() => setShowMobileFilters((v) => !v)}
+              className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-[#272d40] bg-[#07090f] px-3 text-xs font-medium text-slate-200 hover:border-orange-500/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 sm:hidden"
+            >
+              <Filter className="h-3.5 w-3.5 text-orange-300" aria-hidden="true" />
+              <span>Filters</span>
+            </button>
           </div>
 
           <ThemedSelect
@@ -728,7 +899,7 @@ export function PluginsManager({
             }}
             placeholder="All Loaders"
             ariaLabel="Plugin loader"
-            className="md:col-span-2"
+            className={`${showMobileFilters ? "block" : "hidden"} sm:col-span-2 sm:block`}
             groups={[
               {
                 options: [
@@ -754,7 +925,7 @@ export function PluginsManager({
             placeholder="Any MC Version"
             ariaLabel="Minecraft version"
             allowCustom
-            className="md:col-span-2"
+            className={`${showMobileFilters ? "block" : "hidden"} sm:col-span-2 sm:block`}
             groups={[
               {
                 options: [{ value: "", label: "Any MC Version" }],
@@ -845,6 +1016,8 @@ export function PluginsManager({
                 <Loader2 className="h-4 w-4 animate-spin text-orange-300" aria-hidden="true" />
                 <span>Fetching compatible versions…</span>
               </div>
+            ) : versionPicker.error ? (
+              <p className="py-5 text-center text-xs text-rose-300">{versionPicker.error}</p>
             ) : versionPicker.versions.length === 0 ? (
               <p className="py-5 text-center text-xs text-slate-400">No JAR versions matched the selected filters.</p>
             ) : (
@@ -897,27 +1070,19 @@ export function PluginsManager({
         ) : (
           <div key={`${source}-${page}`} className="ptero-page-enter grid grid-cols-1 gap-3.5 md:grid-cols-2">
             {results.map((plugin) => {
-              const slugNorm = plugin.slug.toLowerCase().replace(/[^a-z0-9]/g, "");
-              const alreadyInstalled = installedNamesLower.some((n) =>
-                n.replace(/[^a-z0-9]/g, "").includes(slugNorm)
-              );
+              const alreadyInstalled = matchesInstalledPlugin(plugin.slug, installedNamesLower);
               const busy = installingId === plugin.id;
 
               return (
                 <div
                   key={`${plugin.source}-${plugin.id}`}
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => void openPluginModal(plugin)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      void openPluginModal(plugin);
-                    }
-                  }}
-                  className="flex cursor-pointer flex-col justify-between gap-3 rounded-2xl border border-[#23283b] bg-[#090b12]/90 p-4 text-left transition-colors hover:border-orange-500/50 focus:outline-none focus:ring-2 focus:ring-orange-500/40"
+                  className="flex flex-col justify-between gap-3 rounded-2xl border border-[#23283b] bg-[#090b12]/90 p-4 text-left transition-colors hover:border-orange-500/50"
                 >
-                  <div className="flex items-start gap-3.5">
+                  <button
+                    type="button"
+                    onClick={() => void openPluginModal(plugin)}
+                    className="flex w-full cursor-pointer items-start gap-3.5 rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+                  >
                     {plugin.iconUrl ? (
                       <Image
                         src={plugin.iconUrl}
@@ -951,7 +1116,7 @@ export function PluginsManager({
                       <p className="text-[11px] text-slate-400">by {plugin.author}</p>
                       <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-slate-300">{plugin.description}</p>
                     </div>
-                  </div>
+                  </button>
 
                   <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#1c2030] pt-3">
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -962,13 +1127,13 @@ export function PluginsManager({
                       ))}
                     </div>
 
-                    <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                    <div className="flex items-center gap-1.5">
                       <a
                         href={plugin.pageUrl}
                         target="_blank"
                         rel="noreferrer"
                         aria-label={`Open ${plugin.title} page`}
-                        className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-[#272d40] bg-[#131722] text-slate-300 hover:text-white"
+                        className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-[#272d40] bg-[#131722] text-slate-300 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
                       >
                         <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                       </a>
@@ -1055,19 +1220,16 @@ export function PluginsManager({
       </Panel>
       </div>
 
-      {/* Plugin Info Popup Modal */}
-      {pluginModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="plugin-modal-title"
-          onClick={() => setPluginModal(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="ptero-modal-enter flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[#2a3147] bg-[#0b0e17] shadow-2xl shadow-black/60"
-          >
+      {/* Native Modal Dialog for Plugin Info */}
+      <dialog
+        ref={modalDialogRef}
+        {...({ closedby: "any" } as Record<string, string>)}
+        aria-labelledby="plugin-modal-title"
+        onClose={() => setPluginModal(null)}
+        className="ptero-modal-enter m-auto max-h-[88vh] w-[calc(100%-2rem)] max-w-2xl overflow-hidden rounded-2xl border border-[#2a3147] bg-[#0b0e17] p-0 text-slate-100 shadow-2xl shadow-black/70 backdrop:bg-black/75 backdrop:backdrop-blur-sm"
+      >
+        {pluginModal && (
+          <div className="flex max-h-[88vh] flex-col overflow-hidden">
             {/* Modal Header */}
             <div className="flex items-start justify-between gap-4 border-b border-[#1f2436] p-5">
               <div className="flex min-w-0 items-start gap-3.5">
@@ -1091,9 +1253,7 @@ export function PluginsManager({
                       {pluginModal.plugin.title}
                     </h2>
                     <Badge tone="neutral">{SOURCE_LABELS[pluginModal.plugin.source]}</Badge>
-                    {installedNamesLower.some((n) =>
-                      n.replace(/[^a-z0-9]/g, "").includes(pluginModal.plugin.slug.toLowerCase().replace(/[^a-z0-9]/g, ""))
-                    ) && (
+                    {matchesInstalledPlugin(pluginModal.plugin.slug, installedNamesLower) && (
                       <Badge tone="green">
                         <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
                         <span>Installed</span>
@@ -1280,8 +1440,8 @@ export function PluginsManager({
               </Button>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </dialog>
     </div>
   );
 }

@@ -175,6 +175,7 @@ export default async function PreviewPage({
     files: "Files",
     plugins: "Plugins",
     schedules: "Schedules",
+    databases: "Databases",
     users: "Users",
     backups: "Backups",
     network: "Network",

@@ -42,6 +42,7 @@ const validTabs = new Set<NavTabId>([
   "schedules",
   "users",
   "backups",
+  "databases",
   "network",
   "startup",
   "settings",
@@ -183,34 +184,37 @@ function EntryView({ configured, unavailable }: { configured: boolean; unavailab
   const highlights = [
     {
       icon: <Terminal className="h-4 w-4 text-orange-400" aria-hidden="true" />,
-      title: "Live WebSocket Console & Power",
-      desc: "Instant terminal streaming, command dispatch, and power controls.",
-    },
-    {
-      icon: <Activity className="h-4 w-4 text-violet-400" aria-hidden="true" />,
-      title: "System Space & Live Graphs",
-      desc: "Real-time CPU, memory, disk, network allocations, and hardware specs.",
+      title: "1-Hop WebSocket Console & Telemetry",
+      desc: "Instant terminal command dispatch, live CPU/RAM/network graphs, and Force Kill safety controls.",
     },
     {
       icon: <Package className="h-4 w-4 text-emerald-400" aria-hidden="true" />,
-      title: "In-App Files, Plugins & Backups",
-      desc: "Edit configs, inspect plugin JARs, create/download backups, and edit startup vars.",
+      title: "Modrinth, Hangar & CurseForge Installer",
+      desc: "Browse auto-updated releases & betas and pull plugin JARs straight into /plugins.",
+    },
+    {
+      icon: <Activity className="h-4 w-4 text-amber-300" aria-hidden="true" />,
+      title: "Files, Schedules, Databases & Subusers",
+      desc: "Upload/compress files, edit configs, manage MySQL databases, backups, and team permissions.",
     },
   ];
 
   return (
     <div className="mx-auto my-4 grid max-w-4xl grid-cols-1 overflow-hidden rounded-3xl border border-[#23283b] bg-[#0e111a]/90 shadow-2xl shadow-black/50 backdrop-blur-md lg:my-10 lg:grid-cols-12">
-      <div className="flex flex-col justify-between border-b border-[#23283b] bg-gradient-to-br from-orange-950/35 via-[#0e111a] to-violet-950/25 p-7 lg:col-span-6 lg:border-b-0 lg:border-r lg:p-9">
+      <div className="flex flex-col justify-between border-b border-[#23283b] bg-gradient-to-br from-orange-950/35 via-[#0e111a] to-[#120e0b] p-7 lg:col-span-6 lg:border-b-0 lg:border-r lg:p-9">
         <div>
-          <Badge tone="teal">
-            <Lock className="h-3 w-3" aria-hidden="true" />
-            <span>Player Workspace</span>
-          </Badge>
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone="teal">
+              <Lock className="h-3 w-3" aria-hidden="true" />
+              <span>Encrypted Workspace</span>
+            </Badge>
+            <Badge tone="neutral">Pterodactyl Client API</Badge>
+          </div>
           <h1 className="mt-4 text-3xl font-bold tracking-tight text-white sm:text-4xl">
-            Your Minecraft servers, scoped &amp; ready.
+            Instant Minecraft server control, built cleanly.
           </h1>
           <p className="mt-3 text-sm leading-relaxed text-slate-300">
-            Sign in to connect your Pterodactyl panel, inspect live hardware specs, edit files, send console commands, and manage backups.
+            Connect any Pterodactyl panel with just your Panel URL and API key. Stream console output, edit configs, install plugins, and control databases in one dark-mode panel.
           </p>
         </div>
 

@@ -39,13 +39,48 @@ import { Badge, Button, Panel, type BadgeTone } from "./ui";
 
 export type ProviderItem = {
   attributes: {
+    uuid?: string;
     name: string;
     is_file?: boolean;
     completed_at?: string;
     is_successful?: boolean;
+    is_locked?: boolean;
     bytes?: number;
     size?: number;
     modified_at?: string;
+  };
+};
+
+export type DatabaseItem = {
+  attributes: {
+    id: string;
+    host: {
+      address: string;
+      port: number;
+    };
+    name: string;
+    username: string;
+    connections_from: string;
+    max_connections: number;
+    relationships?: {
+      password?: {
+        attributes?: {
+          password?: string;
+        };
+      };
+    };
+  };
+};
+
+export type ScheduleTaskItem = {
+  attributes: {
+    id: number;
+    sequence_id: number;
+    action: "command" | "power" | "backup" | string;
+    payload: string;
+    time_offset: number;
+    is_queued?: boolean;
+    continue_on_failure: boolean;
   };
 };
 
@@ -65,6 +100,7 @@ export type ScheduleItem = {
     id: number;
     name: string;
     is_active: boolean;
+    only_when_online?: boolean;
     last_run_at?: string | null;
     cron: {
       minute: string;
@@ -72,6 +108,11 @@ export type ScheduleItem = {
       day_of_month: string;
       month: string;
       day_of_week: string;
+    };
+    relationships?: {
+      tasks?: {
+        data?: ScheduleTaskItem[];
+      };
     };
   };
 };

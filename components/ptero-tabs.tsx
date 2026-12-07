@@ -1,21 +1,29 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
   Archive,
+  ArchiveRestore,
   ArrowUpLeft,
   CalendarClock,
   ChevronRight,
+  Copy,
+  Database,
   Download,
   Edit3,
+  Eye,
+  EyeOff,
   FileCode2,
   FilePlus2,
   FileText,
   Folder,
+  FolderArchive,
   FolderPlus,
+  KeyRound,
   Loader2,
+  Lock,
   Network,
   Package,
   Play,
@@ -27,6 +35,8 @@ import {
   Sliders,
   Terminal,
   Trash2,
+  Unlock,
+  Upload,
   UserPlus,
   Users,
   X,
@@ -38,6 +48,7 @@ import {
   formatFileSize,
   type ActivityItem,
   type AllocationItem,
+  type DatabaseItem,
   type ProviderItem,
   type ScheduleItem,
   type ServerMeta,
@@ -84,18 +95,37 @@ export function InteractiveFilesTab({
   const [editingFile, setEditingFile] = useState<{ path: string; content: string } | null>(null);
   const [openingPath, setOpeningPath] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [selectedFiles, setSelectedFiles] = useState<string[]>([]);
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+  const [confirmDeleteFile, setConfirmDeleteFile] = useState<string | null>(null);
   const [newFolderName, setNewFolderName] = useState("");
   const [showNewFolder, setShowNewFolder] = useState(false);
   const [newFileName, setNewFileName] = useState("");
   const [showNewFile, setShowNewFile] = useState(false);
   const [renameTarget, setRenameTarget] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ text: string; tone: "ok" | "err" } | null>(null);
+  const uploadInputRef = useRef<HTMLInputElement>(null);
 
   const segments = dir === "/" ? [] : dir.split("/").filter(Boolean);
   const parentDir = dir.split("/").slice(0, -1).join("/") || "/";
 
-  async function openFile(filePath: string) {
+  function navigateDir(targetDir: string) {
+    setSelectedFiles([]);
+    setConfirmBulkDelete(false);
+    setConfirmDeleteFile(null);
+    onNavigate(targetDir);
+  }
+
+  async function openFile(filePath: string, byteSize?: number) {
+    if (typeof byteSize === "number" && byteSize > 1_048_576) {
+      setFeedback({
+        text: "File is larger than 1 MiB. Use Download instead of opening it in the browser editor.",
+        tone: "err",
+      });
+      return;
+    }
     setOpeningPath(filePath);
     setFeedback(null);
     try {
@@ -105,14 +135,66 @@ export function InteractiveFilesTab({
       );
       const data = (await res.json()) as { content?: string; error?: string };
       if (!res.ok || typeof data.content !== "string") {
-        setFeedback(data.error || "Could not open file");
+        setFeedback({ text: data.error || "Could not open file", tone: "err" });
         return;
       }
       setEditingFile({ path: filePath, content: data.content });
     } catch {
-      setFeedback("Failed to load file contents.");
+      setFeedback({ text: "Failed to load file contents.", tone: "err" });
     } finally {
       setOpeningPath(null);
+    }
+  }
+
+  async function handleDownloadFile(filePath: string) {
+    setFeedback(null);
+    try {
+      const res = await fetch(
+        `/api/servers/${encodeURIComponent(serverId)}/panel?view=fileDownload&file=${encodeURIComponent(filePath)}`,
+        { cache: "no-store" }
+      );
+      const data = (await res.json()) as { url?: string; error?: string };
+      if (res.ok && data.url) {
+        window.open(data.url, "_blank", "noopener,noreferrer");
+      } else {
+        setFeedback({ text: data.error || "Download URL unavailable.", tone: "err" });
+      }
+    } catch {
+      setFeedback({ text: "Failed to request download link.", tone: "err" });
+    }
+  }
+
+  async function handleUploadFiles(e: React.ChangeEvent<HTMLInputElement>) {
+    const fileList = e.target.files;
+    if (!fileList || fileList.length === 0) return;
+    setUploading(true);
+    setFeedback(null);
+    try {
+      const res = await fetch(
+        `/api/servers/${encodeURIComponent(serverId)}/panel?view=fileUploadUrl`,
+        { cache: "no-store" }
+      );
+      const data = (await res.json()) as { url?: string; error?: string };
+      if (!res.ok || !data.url) {
+        setFeedback({ text: data.error || "Upload URL unavailable from provider.", tone: "err" });
+        return;
+      }
+      const form = new FormData();
+      Array.from(fileList).forEach((f) => form.append("files", f));
+      const uploadTarget = new URL(data.url);
+      uploadTarget.searchParams.set("directory", dir);
+      const upRes = await fetch(uploadTarget.toString(), { method: "POST", body: form });
+      if (!upRes.ok) {
+        setFeedback({ text: "Upload rejected by server node (check file size/CORS).", tone: "err" });
+        return;
+      }
+      setFeedback({ text: `Uploaded ${fileList.length} file(s) to ${dir}.`, tone: "ok" });
+      onRefresh();
+    } catch {
+      setFeedback({ text: "Upload failed — check Wings CORS or file size limits.", tone: "err" });
+    } finally {
+      setUploading(false);
+      if (uploadInputRef.current) uploadInputRef.current.value = "";
     }
   }
 
@@ -123,10 +205,10 @@ export function InteractiveFilesTab({
     const res = await onPost({ op: "writeFile", file: editingFile.path, content: editingFile.content });
     setSaving(false);
     if (res.ok) {
-      setFeedback(`Saved ${editingFile.path}`);
+      setFeedback({ text: `Saved ${editingFile.path}`, tone: "ok" });
       onRefresh();
     } else {
-      setFeedback(res.error || "Failed to save file");
+      setFeedback({ text: res.error || "Failed to save file", tone: "err" });
     }
   }
 
@@ -135,6 +217,7 @@ export function InteractiveFilesTab({
     const name = newFolderName.trim();
     if (!name) return;
     setSaving(true);
+    setFeedback(null);
     const res = await onPost({ op: "createFolder", root: dir, name });
     setSaving(false);
     if (res.ok) {
@@ -142,7 +225,7 @@ export function InteractiveFilesTab({
       setShowNewFolder(false);
       onRefresh();
     } else {
-      setFeedback(res.error || "Could not create folder");
+      setFeedback({ text: res.error || "Could not create folder", tone: "err" });
     }
   }
 
@@ -160,6 +243,7 @@ export function InteractiveFilesTab({
     e.preventDefault();
     if (!renameTarget || !renameValue.trim()) return;
     setSaving(true);
+    setFeedback(null);
     const res = await onPost({ op: "renameFile", root: dir, from: renameTarget, to: renameValue.trim() });
     setSaving(false);
     if (res.ok) {
@@ -167,16 +251,66 @@ export function InteractiveFilesTab({
       setRenameValue("");
       onRefresh();
     } else {
-      setFeedback(res.error || "Rename failed");
+      setFeedback({ text: res.error || "Rename failed", tone: "err" });
     }
   }
 
-  async function handleDelete(name: string) {
+  async function handleDelete(names: string[]) {
+    if (names.length === 0) return;
     setSaving(true);
-    const res = await onPost({ op: "deleteFiles", root: dir, files: [name] });
+    setFeedback(null);
+    const res = await onPost({ op: "deleteFiles", root: dir, files: names });
     setSaving(false);
-    if (res.ok) onRefresh();
-    else setFeedback(res.error || "Delete failed");
+    setConfirmDeleteFile(null);
+    setConfirmBulkDelete(false);
+    if (res.ok) {
+      setSelectedFiles((prev) => prev.filter((f) => !names.includes(f)));
+      setFeedback({ text: `Deleted ${names.length} item(s).`, tone: "ok" });
+      onRefresh();
+    } else {
+      setFeedback({ text: res.error || "Delete failed", tone: "err" });
+    }
+  }
+
+  async function handleCopyFile(filePath: string) {
+    setSaving(true);
+    setFeedback(null);
+    const res = await onPost({ op: "copyFile", location: filePath });
+    setSaving(false);
+    if (res.ok) {
+      setFeedback({ text: "Copied file.", tone: "ok" });
+      onRefresh();
+    } else {
+      setFeedback({ text: res.error || "Copy failed", tone: "err" });
+    }
+  }
+
+  async function handleCompressSelected() {
+    if (selectedFiles.length === 0) return;
+    setSaving(true);
+    setFeedback(null);
+    const res = await onPost({ op: "compressFiles", root: dir, files: selectedFiles });
+    setSaving(false);
+    if (res.ok) {
+      setSelectedFiles([]);
+      setFeedback({ text: "Archive created.", tone: "ok" });
+      onRefresh();
+    } else {
+      setFeedback({ text: res.error || "Compress failed", tone: "err" });
+    }
+  }
+
+  async function handleDecompress(file: string) {
+    setSaving(true);
+    setFeedback(null);
+    const res = await onPost({ op: "decompressFile", root: dir, file });
+    setSaving(false);
+    if (res.ok) {
+      setFeedback({ text: `Extracted ${file}.`, tone: "ok" });
+      onRefresh();
+    } else {
+      setFeedback({ text: res.error || "Extract failed", tone: "err" });
+    }
   }
 
   if (editingFile) {
@@ -200,7 +334,11 @@ export function InteractiveFilesTab({
             </Button>
           </div>
         </div>
-        {feedback && <p className="mt-3 text-xs text-orange-300">{feedback}</p>}
+        {feedback && (
+          <p className={`mt-3 text-xs ${feedback.tone === "err" ? "text-rose-300" : "text-orange-300"}`}>
+            {feedback.text}
+          </p>
+        )}
         <textarea
           value={editingFile.content}
           onChange={(e) => setEditingFile({ ...editingFile, content: e.target.value })}
@@ -218,7 +356,7 @@ export function InteractiveFilesTab({
         <div className="flex flex-wrap items-center gap-1 font-mono text-sm text-slate-300">
           <button
             type="button"
-            onClick={() => onNavigate("/")}
+            onClick={() => navigateDir("/")}
             className="cursor-pointer rounded-md px-2 py-1 text-slate-400 hover:bg-white/[0.05] hover:text-white"
           >
             / home / container
@@ -230,7 +368,7 @@ export function InteractiveFilesTab({
                 <ChevronRight className="h-3.5 w-3.5 text-slate-600" aria-hidden="true" />
                 <button
                   type="button"
-                  onClick={() => onNavigate(target)}
+                  onClick={() => navigateDir(target)}
                   className="cursor-pointer rounded-md px-1.5 py-0.5 hover:bg-white/[0.05] hover:text-orange-300"
                 >
                   {seg}
@@ -242,7 +380,7 @@ export function InteractiveFilesTab({
 
         <div className="flex flex-wrap items-center gap-2">
           {dir !== "/" && (
-            <Button type="button" variant="default" size="sm" onClick={() => onNavigate(parentDir)}>
+            <Button type="button" variant="default" size="sm" onClick={() => navigateDir(parentDir)}>
               <ArrowUpLeft className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Up</span>
             </Button>
@@ -253,6 +391,24 @@ export function InteractiveFilesTab({
           </Button>
           {canEdit && (
             <>
+              <input
+                ref={uploadInputRef}
+                type="file"
+                multiple
+                className="hidden"
+                aria-label="Upload files to server"
+                onChange={(e) => void handleUploadFiles(e)}
+              />
+              <Button
+                type="button"
+                variant="default"
+                size="sm"
+                disabled={uploading}
+                onClick={() => uploadInputRef.current?.click()}
+              >
+                {uploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <Upload className="h-3.5 w-3.5 text-orange-300" aria-hidden="true" />}
+                <span>{uploading ? "Uploading…" : "Upload"}</span>
+              </Button>
               <Button type="button" variant="default" size="sm" onClick={() => setShowNewFolder((v) => !v)}>
                 <FolderPlus className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
                 <span>New Folder</span>
@@ -267,14 +423,51 @@ export function InteractiveFilesTab({
       </div>
 
       {feedback && (
-        <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-200">
-          {feedback}
+        <div
+          className={`rounded-xl border px-3.5 py-2 text-xs ${
+            feedback.tone === "err"
+              ? "border-rose-500/35 bg-rose-500/10 text-rose-200"
+              : "border-emerald-500/35 bg-emerald-500/10 text-emerald-200"
+          }`}
+        >
+          {feedback.text}
+        </div>
+      )}
+
+      {canEdit && selectedFiles.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-orange-500/35 bg-[#121622] px-4 py-2.5 text-xs">
+          <span className="font-medium text-white">{selectedFiles.length} item(s) selected</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" variant="default" size="sm" disabled={saving} onClick={() => void handleCompressSelected()}>
+              <FolderArchive className="h-3.5 w-3.5 text-orange-300" aria-hidden="true" />
+              <span>Compress</span>
+            </Button>
+            {confirmBulkDelete ? (
+              <>
+                <Button type="button" variant="danger" size="sm" disabled={saving} onClick={() => void handleDelete(selectedFiles)}>
+                  Confirm Delete ({selectedFiles.length})
+                </Button>
+                <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmBulkDelete(false)}>
+                  Cancel
+                </Button>
+              </>
+            ) : (
+              <Button type="button" variant="danger" size="sm" disabled={saving} onClick={() => setConfirmBulkDelete(true)}>
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Delete Selected</span>
+              </Button>
+            )}
+            <Button type="button" variant="ghost" size="sm" onClick={() => setSelectedFiles([])}>
+              Clear
+            </Button>
+          </div>
         </div>
       )}
 
       {showNewFolder && (
         <form onSubmit={handleCreateFolder} className="flex flex-wrap items-center gap-2 rounded-xl border border-[#23283b] bg-[#0e111a]/90 p-3">
           <input
+            aria-label="New folder name"
             value={newFolderName}
             onChange={(e) => setNewFolderName(e.target.value)}
             placeholder="Folder name (e.g. datapacks)"
@@ -289,6 +482,7 @@ export function InteractiveFilesTab({
       {showNewFile && (
         <form onSubmit={handleCreateFile} className="flex flex-wrap items-center gap-2 rounded-xl border border-[#23283b] bg-[#0e111a]/90 p-3">
           <input
+            aria-label="New file name"
             value={newFileName}
             onChange={(e) => setNewFileName(e.target.value)}
             placeholder="File name (e.g. whitelist.json)"
@@ -304,6 +498,7 @@ export function InteractiveFilesTab({
         <form onSubmit={handleRename} className="flex flex-wrap items-center gap-2 rounded-xl border border-orange-500/35 bg-[#0e111a]/90 p-3">
           <span className="text-xs text-slate-400">Rename <strong className="text-white">{renameTarget}</strong> to:</span>
           <input
+            aria-label={`New name for ${renameTarget}`}
             value={renameValue}
             onChange={(e) => setRenameValue(e.target.value)}
             required
@@ -329,89 +524,121 @@ export function InteractiveFilesTab({
         <div className="space-y-1.5">
           {items.map(({ attributes: a }, index) => {
             const nextPath = dir.replace(/\/$/, "") + "/" + a.name;
-            const size = formatFileSize(a.size ?? a.bytes);
+            const rawBytes = a.size ?? a.bytes;
+            const size = formatFileSize(rawBytes);
             const isFolder = !a.is_file;
             const isJar = Boolean(a.is_file && /\.jar$/i.test(a.name));
+            const isArchive = Boolean(a.is_file && /\.(tar\.gz|tgz|zip|gz)$/i.test(a.name));
             const isEditable = Boolean(
               a.is_file &&
                 /\.(yml|yaml|json|properties|toml|txt|log|cfg|conf|sh|sk|md|env|ini|xml|csv)$/i.test(a.name)
             );
             const isOpening = openingPath === nextPath;
-            const clickable = isFolder || isEditable;
+            const checked = selectedFiles.includes(a.name);
 
             return (
               <div
                 key={`${a.name}-${index}`}
-                role={clickable ? "button" : undefined}
-                tabIndex={clickable ? 0 : undefined}
-                onClick={
-                  isFolder
-                    ? () => onNavigate(nextPath)
-                    : isEditable
-                      ? () => void openFile(nextPath)
-                      : undefined
-                }
-                onKeyDown={
-                  clickable
-                    ? (e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          if (isFolder) onNavigate(nextPath);
-                          else if (isEditable) void openFile(nextPath);
-                        }
-                      }
-                    : undefined
-                }
-                className={`flex items-center justify-between gap-3 rounded-xl border border-[#23283b] bg-[#0e111a]/90 px-4 py-2.5 text-sm backdrop-blur-md transition-colors ${
-                  clickable
-                    ? "cursor-pointer hover:border-orange-500/45 hover:bg-[#131724]"
-                    : "hover:border-[#323a54] hover:bg-[#131724]"
-                }`}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#23283b] bg-[#0e111a]/90 px-3 py-2 text-sm backdrop-blur-md transition-colors hover:border-[#323a54] hover:bg-[#131724]"
               >
-                <div className="flex min-w-0 items-center gap-3">
-                  {isFolder ? (
-                    <Folder className="h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
-                  ) : isJar ? (
-                    <Package className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
-                  ) : isEditable ? (
-                    isOpening ? (
-                      <Loader2 className="h-4 w-4 shrink-0 animate-spin text-orange-300" aria-hidden="true" />
-                    ) : (
-                      <FileCode2 className="h-4 w-4 shrink-0 text-violet-400" aria-hidden="true" />
-                    )
-                  ) : (
-                    <FileText className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
+                <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                  {canEdit && (
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      aria-label={`Select ${a.name}`}
+                      onChange={(e) => {
+                        setSelectedFiles((prev) =>
+                          e.target.checked ? [...prev, a.name] : prev.filter((x) => x !== a.name)
+                        );
+                      }}
+                      className="h-4 w-4 shrink-0 cursor-pointer accent-orange-600"
+                    />
                   )}
 
-                  <span
-                    className={`truncate ${
-                      isFolder
-                        ? "font-medium text-slate-100"
-                        : isEditable
-                          ? "font-mono text-xs text-slate-100 sm:text-sm"
-                          : "font-mono text-xs text-slate-300 sm:text-sm"
-                    }`}
-                  >
-                    {a.name}
-                  </span>
+                  {isFolder || isEditable ? (
+                    <button
+                      type="button"
+                      onClick={() => (isFolder ? navigateDir(nextPath) : void openFile(nextPath, rawBytes))}
+                      className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg py-0.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+                    >
+                      {isFolder ? (
+                        <Folder className="h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
+                      ) : isOpening ? (
+                        <Loader2 className="h-4 w-4 shrink-0 animate-spin text-orange-300" aria-hidden="true" />
+                      ) : (
+                        <FileCode2 className="h-4 w-4 shrink-0 text-violet-400" aria-hidden="true" />
+                      )}
+                      <span
+                        className={`truncate ${
+                          isFolder
+                            ? "font-medium text-slate-100 hover:text-orange-300"
+                            : "font-mono text-xs text-slate-100 hover:text-orange-300 sm:text-sm"
+                        }`}
+                      >
+                        {a.name}
+                      </span>
+                    </button>
+                  ) : (
+                    <div className="flex min-w-0 flex-1 items-center gap-3 py-0.5">
+                      {isJar ? (
+                        <Package className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
+                      ) : isArchive ? (
+                        <FolderArchive className="h-4 w-4 shrink-0 text-orange-300" aria-hidden="true" />
+                      ) : (
+                        <FileText className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
+                      )}
+                      <span className="truncate font-mono text-xs text-slate-300 sm:text-sm">{a.name}</span>
+                    </div>
+                  )}
                 </div>
 
-                <div
-                  className="flex shrink-0 items-center gap-2 text-xs text-slate-400 tabular-nums"
-                  onClick={(e) => e.stopPropagation()}
-                >
+                <div className="flex shrink-0 items-center gap-1.5 text-xs text-slate-400 tabular-nums">
                   {a.is_file && size && <span className="hidden font-mono sm:inline">{size}</span>}
                   {isEditable && (
                     <button
                       type="button"
-                      onClick={() => void openFile(nextPath)}
-                      className="cursor-pointer rounded-md border border-[#272d40] bg-[#131722] px-2 py-1 text-[11px] font-medium text-orange-300 hover:border-orange-500/50 hover:text-orange-200"
+                      onClick={() => void openFile(nextPath, rawBytes)}
+                      className="cursor-pointer rounded-md border border-[#272d40] bg-[#131722] px-2 py-1 text-[11px] font-medium text-orange-300 hover:border-orange-500/50 hover:text-orange-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
                     >
                       {isOpening ? "Opening…" : "Edit"}
                     </button>
                   )}
+                  {a.is_file && (
+                    <button
+                      type="button"
+                      onClick={() => void handleDownloadFile(nextPath)}
+                      aria-label={`Download ${a.name}`}
+                      title={`Download ${a.name}`}
+                      className="cursor-pointer rounded-md p-1.5 text-slate-400 hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+                    >
+                      <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  )}
+                  {canEdit && a.is_file && isArchive && (
+                    <button
+                      type="button"
+                      onClick={() => void handleDecompress(a.name)}
+                      aria-label={`Extract ${a.name}`}
+                      title="Extract archive"
+                      className="cursor-pointer rounded-md p-1.5 text-slate-400 hover:bg-white/[0.06] hover:text-orange-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+                    >
+                      <FolderArchive className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  )}
                   {canEdit && (
                     <div className="flex items-center gap-1">
+                      {a.is_file && (
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyFile(nextPath)}
+                          aria-label={`Duplicate ${a.name}`}
+                          title="Duplicate file"
+                          className="cursor-pointer rounded-md p-1.5 text-slate-400 hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+                        >
+                          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => {
@@ -419,18 +646,29 @@ export function InteractiveFilesTab({
                           setRenameValue(a.name);
                         }}
                         aria-label={`Rename ${a.name}`}
-                        className="cursor-pointer rounded-md p-1.5 text-slate-400 hover:bg-white/[0.06] hover:text-white"
+                        className="cursor-pointer rounded-md p-1.5 text-slate-400 hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
                       >
                         <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleDelete(a.name)}
-                        aria-label={`Delete ${a.name}`}
-                        className="cursor-pointer rounded-md p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-300"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      </button>
+                      {confirmDeleteFile === a.name ? (
+                        <div className="flex items-center gap-1">
+                          <Button type="button" variant="danger" size="sm" disabled={saving} onClick={() => void handleDelete([a.name])}>
+                            Confirm
+                          </Button>
+                          <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmDeleteFile(null)}>
+                            Cancel
+                          </Button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteFile(a.name)}
+                          aria-label={`Delete ${a.name}`}
+                          className="cursor-pointer rounded-md p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -460,7 +698,10 @@ export function InteractiveBackupsTab({
 }) {
   const [backupName, setBackupName] = useState("");
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
+  const [confirmDeleteUuid, setConfirmDeleteUuid] = useState<string | null>(null);
+  const [confirmRestoreUuid, setConfirmRestoreUuid] = useState<string | null>(null);
+  const [truncateRestore, setTruncateRestore] = useState(false);
+  const [msg, setMsg] = useState<{ text: string; tone: "ok" | "err" } | null>(null);
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -470,33 +711,69 @@ export function InteractiveBackupsTab({
     setBusy(false);
     if (res.ok) {
       setBackupName("");
-      setMsg("Backup started.");
+      setMsg({ text: "Backup started.", tone: "ok" });
       onRefresh();
     } else {
-      setMsg(res.error || "Could not create backup.");
+      setMsg({ text: res.error || "Could not create backup.", tone: "err" });
     }
   }
 
   async function handleDownload(uuid: string) {
     setMsg(null);
-    const res = await fetch(
-      `/api/servers/${encodeURIComponent(serverId)}/panel?view=backupDownload&uuid=${encodeURIComponent(uuid)}`,
-      { cache: "no-store" }
-    );
-    const data = (await res.json()) as { url?: string; error?: string };
-    if (data.url) {
-      window.open(data.url, "_blank", "noopener,noreferrer");
-    } else {
-      setMsg(data.error || "Download URL unavailable.");
+    try {
+      const res = await fetch(
+        `/api/servers/${encodeURIComponent(serverId)}/panel?view=backupDownload&uuid=${encodeURIComponent(uuid)}`,
+        { cache: "no-store" }
+      );
+      const data = (await res.json()) as { url?: string; error?: string };
+      if (res.ok && data.url) {
+        window.open(data.url, "_blank", "noopener,noreferrer");
+      } else {
+        setMsg({ text: data.error || "Download URL unavailable.", tone: "err" });
+      }
+    } catch {
+      setMsg({ text: "Failed to fetch backup download URL.", tone: "err" });
     }
   }
 
   async function handleDelete(uuid: string) {
     setBusy(true);
+    setMsg(null);
     const res = await onPost({ op: "deleteBackup", uuid });
     setBusy(false);
-    if (res.ok) onRefresh();
-    else setMsg(res.error || "Could not delete backup.");
+    setConfirmDeleteUuid(null);
+    if (res.ok) {
+      setMsg({ text: "Backup deleted.", tone: "ok" });
+      onRefresh();
+    } else {
+      setMsg({ text: res.error || "Could not delete backup.", tone: "err" });
+    }
+  }
+
+  async function handleRestore(uuid: string) {
+    setBusy(true);
+    setMsg(null);
+    const res = await onPost({ op: "restoreBackup", uuid, truncate: truncateRestore });
+    setBusy(false);
+    setConfirmRestoreUuid(null);
+    if (res.ok) {
+      setMsg({ text: "Backup restore started.", tone: "ok" });
+      onRefresh();
+    } else {
+      setMsg({ text: res.error || "Restore failed.", tone: "err" });
+    }
+  }
+
+  async function handleToggleLock(uuid: string) {
+    setBusy(true);
+    setMsg(null);
+    const res = await onPost({ op: "toggleBackupLock", uuid });
+    setBusy(false);
+    if (res.ok) {
+      onRefresh();
+    } else {
+      setMsg({ text: res.error || "Could not change backup lock.", tone: "err" });
+    }
   }
 
   return (
@@ -508,7 +785,7 @@ export function InteractiveBackupsTab({
           </span>
           <div>
             <h1 className="text-lg font-semibold text-white">Server Backups</h1>
-            <p className="text-xs text-slate-400">Create, download, and manage server snapshots</p>
+            <p className="text-xs text-slate-400">Create, download, lock, restore, and manage server snapshots</p>
           </div>
         </div>
         <Button type="button" variant="default" size="sm" onClick={onRefresh} disabled={loading}>
@@ -520,6 +797,7 @@ export function InteractiveBackupsTab({
       {canCreate && (
         <form onSubmit={handleCreate} className="mt-4 flex flex-col gap-2 sm:flex-row">
           <input
+            aria-label="Backup label"
             value={backupName}
             onChange={(e) => setBackupName(e.target.value)}
             placeholder="Backup label (e.g. Pre-plugin update)"
@@ -527,12 +805,16 @@ export function InteractiveBackupsTab({
           />
           <Button type="submit" variant="teal" size="sm" className="h-9 px-4" disabled={busy}>
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{busy ? "Creating…" : "Create Backup"}</span>
+            <span>{busy ? "Working…" : "Create Backup"}</span>
           </Button>
         </form>
       )}
 
-      {msg && <p className="mt-3 text-xs text-orange-300">{msg}</p>}
+      {msg && (
+        <p className={`mt-3 text-xs ${msg.tone === "err" ? "text-rose-300" : "text-orange-300"}`}>
+          {msg.text}
+        </p>
+      )}
 
       {loading && !items ? (
         <div className="mt-4 flex items-center justify-center gap-2 py-8 text-sm text-slate-400">
@@ -546,36 +828,116 @@ export function InteractiveBackupsTab({
       ) : (
         <ul className="mt-4 divide-y divide-[#1f2436] overflow-hidden rounded-xl border border-[#23283b] bg-[#090b12]/90">
           {items.map((item, index) => {
-            const a = item.attributes as ProviderItem["attributes"] & { uuid?: string };
+            const a = item.attributes;
             const tone: BadgeTone = !a.completed_at ? "amber" : a.is_successful ? "green" : "red";
             const statusText = !a.completed_at ? "In progress" : a.is_successful ? "Completed" : "Failed";
             const size = formatFileSize(a.bytes);
+            const isDeleting = confirmDeleteUuid === a.uuid;
+            const isRestoring = confirmRestoreUuid === a.uuid;
             return (
-              <li key={`${a.uuid || a.name}-${index}`} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
-                <div className="flex min-w-0 items-center gap-3">
-                  <Archive className="h-4 w-4 shrink-0 text-orange-300" aria-hidden="true" />
-                  <div className="min-w-0">
-                    <p className="truncate font-medium text-slate-100">{a.name}</p>
-                    {a.completed_at && (
-                      <p className="text-xs text-slate-400 tabular-nums">{new Date(a.completed_at).toLocaleString()}</p>
+              <li key={`${a.uuid || a.name}-${index}`} className="space-y-2 px-4 py-3 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <Archive className="h-4 w-4 shrink-0 text-orange-300" aria-hidden="true" />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <p className="truncate font-medium text-slate-100">{a.name}</p>
+                        {a.is_locked && <Badge tone="amber">Locked</Badge>}
+                      </div>
+                      {a.completed_at && (
+                        <p className="text-xs text-slate-400 tabular-nums">{new Date(a.completed_at).toLocaleString()}</p>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {size && <span className="font-mono text-xs text-slate-400 tabular-nums">{size}</span>}
+                    <Badge tone={tone}>{statusText}</Badge>
+                    {a.uuid && a.is_successful && (
+                      <Button type="button" variant="default" size="sm" onClick={() => void handleDownload(a.uuid!)}>
+                        <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Download</span>
+                      </Button>
+                    )}
+                    {a.uuid && canCreate && a.is_successful && (
+                      <Button
+                        type="button"
+                        variant="default"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => {
+                          setConfirmRestoreUuid(isRestoring ? null : a.uuid!);
+                          setTruncateRestore(false);
+                        }}
+                      >
+                        <ArchiveRestore className="h-3.5 w-3.5 text-orange-300" aria-hidden="true" />
+                        <span>Restore</span>
+                      </Button>
+                    )}
+                    {a.uuid && canCreate && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={busy}
+                        aria-label={a.is_locked ? `Unlock ${a.name}` : `Lock ${a.name}`}
+                        title={a.is_locked ? "Unlock backup" : "Lock backup"}
+                        onClick={() => void handleToggleLock(a.uuid!)}
+                      >
+                        {a.is_locked ? (
+                          <Lock className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+                        ) : (
+                          <Unlock className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                        )}
+                      </Button>
+                    )}
+                    {a.uuid && canCreate && (
+                      isDeleting ? (
+                        <div className="flex items-center gap-1">
+                          <Button type="button" variant="danger" size="sm" disabled={busy} onClick={() => void handleDelete(a.uuid!)}>
+                            Confirm
+                          </Button>
+                          <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmDeleteUuid(null)}>
+                            Cancel
+                          </Button>
+                        </div>
+                      ) : (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          disabled={busy || Boolean(a.is_locked)}
+                          title={a.is_locked ? "Unlock backup before deleting" : `Delete ${a.name}`}
+                          onClick={() => setConfirmDeleteUuid(a.uuid!)}
+                          aria-label={`Delete ${a.name}`}
+                        >
+                          <Trash2 className={`h-3.5 w-3.5 ${a.is_locked ? "text-slate-600" : "text-rose-400"}`} aria-hidden="true" />
+                        </Button>
+                      )
                     )}
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  {size && <span className="font-mono text-xs text-slate-400 tabular-nums">{size}</span>}
-                  <Badge tone={tone}>{statusText}</Badge>
-                  {a.uuid && a.is_successful && (
-                    <Button type="button" variant="default" size="sm" onClick={() => void handleDownload(a.uuid!)}>
-                      <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Download</span>
-                    </Button>
-                  )}
-                  {a.uuid && canCreate && (
-                    <Button type="button" variant="ghost" size="sm" onClick={() => void handleDelete(a.uuid!)} aria-label={`Delete ${a.name}`}>
-                      <Trash2 className="h-3.5 w-3.5 text-rose-400" aria-hidden="true" />
-                    </Button>
-                  )}
-                </div>
+
+                {isRestoring && a.uuid && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs">
+                    <label className="flex cursor-pointer items-center gap-2 text-amber-100">
+                      <input
+                        type="checkbox"
+                        checked={truncateRestore}
+                        onChange={(e) => setTruncateRestore(e.target.checked)}
+                        className="h-4 w-4 accent-orange-600"
+                      />
+                      <span>Delete all existing server files before restoring</span>
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <Button type="button" variant="danger" size="sm" disabled={busy} onClick={() => void handleRestore(a.uuid!)}>
+                        Confirm Restore
+                      </Button>
+                      <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmRestoreUuid(null)}>
+                        Cancel
+                      </Button>
+                    </div>
+                  </div>
+                )}
               </li>
             );
           })}
@@ -583,6 +945,15 @@ export function InteractiveBackupsTab({
       )}
     </Panel>
   );
+}
+
+function describeCron(min: string, hr: string, dom: string, mon: string, dow: string): string {
+  if (min === "*/15" && hr === "*") return "Every 15 minutes";
+  if (min === "0" && hr === "*" && dom === "*" && dow === "*") return "Every hour at :00";
+  if (min === "0" && hr === "*/6" && dom === "*" && dow === "*") return "Every 6 hours";
+  if (min === "0" && /^\d+$/.test(hr) && dom === "*" && dow === "*") return `Daily at ${hr.padStart(2, "0")}:00`;
+  if (min === "0" && /^\d+$/.test(hr) && dow !== "*") return `Weekly (day ${dow}) at ${hr.padStart(2, "0")}:00`;
+  return `Cron: ${min} ${hr} ${dom} ${mon} ${dow}`;
 }
 
 export function InteractiveSchedulesTab({
@@ -601,21 +972,110 @@ export function InteractiveSchedulesTab({
   const [showCreate, setShowCreate] = useState(false);
   const [name, setName] = useState("");
   const [minute, setMinute] = useState("0");
-  const [hour, setHour] = useState("12");
+  const [hour, setHour] = useState("4");
   const [dayOfWeek, setDayOfWeek] = useState("*");
   const [busy, setBusy] = useState(false);
+  const [expandedId, setExpandedId] = useState<number | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const [feedback, setFeedback] = useState<{ text: string; tone: "ok" | "err" } | null>(null);
+
+  const [taskAction, setTaskAction] = useState<"command" | "power" | "backup">("command");
+  const [taskPayload, setTaskPayload] = useState("");
+  const [taskOffset, setTaskOffset] = useState("0");
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
     if (!name.trim()) return;
     setBusy(true);
+    setFeedback(null);
     const res = await onPost({ op: "createSchedule", name: name.trim(), minute, hour, day_of_week: dayOfWeek });
     setBusy(false);
     if (res.ok) {
       setName("");
       setShowCreate(false);
+      setFeedback({ text: "Schedule created.", tone: "ok" });
       onRefresh();
+    } else {
+      setFeedback({ text: res.error || "Could not create schedule.", tone: "err" });
     }
+  }
+
+  async function handleToggleActive(s: ScheduleItem["attributes"]) {
+    setBusy(true);
+    setFeedback(null);
+    const res = await onPost({
+      op: "updateSchedule",
+      scheduleId: s.id,
+      name: s.name,
+      minute: s.cron.minute,
+      hour: s.cron.hour,
+      day_of_month: s.cron.day_of_month,
+      month: s.cron.month,
+      day_of_week: s.cron.day_of_week,
+      is_active: !s.is_active,
+      only_when_online: Boolean(s.only_when_online),
+    });
+    setBusy(false);
+    if (res.ok) onRefresh();
+    else setFeedback({ text: res.error || "Could not update schedule.", tone: "err" });
+  }
+
+  async function handleRun(id: number) {
+    setFeedback(null);
+    const res = await onPost({ op: "executeSchedule", scheduleId: id });
+    if (res.ok) {
+      setFeedback({ text: "Schedule executed.", tone: "ok" });
+      onRefresh();
+    } else {
+      setFeedback({ text: res.error || "Failed to execute schedule.", tone: "err" });
+    }
+  }
+
+  async function handleDeleteSchedule(id: number) {
+    setBusy(true);
+    setFeedback(null);
+    const res = await onPost({ op: "deleteSchedule", scheduleId: id });
+    setBusy(false);
+    setConfirmDeleteId(null);
+    if (res.ok) {
+      setFeedback({ text: "Schedule deleted.", tone: "ok" });
+      onRefresh();
+    } else {
+      setFeedback({ text: res.error || "Failed to delete schedule.", tone: "err" });
+    }
+  }
+
+  async function handleAddTask(scheduleId: number, e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setFeedback(null);
+    const payload = taskAction === "power" ? taskPayload || "restart" : taskPayload;
+    const res = await onPost({
+      op: "createScheduleTask",
+      scheduleId,
+      action: taskAction,
+      payload,
+      time_offset: Number(taskOffset) || 0,
+      continue_on_failure: false,
+    });
+    setBusy(false);
+    if (res.ok) {
+      setTaskPayload("");
+      setTaskOffset("0");
+      setFeedback({ text: "Task added to schedule.", tone: "ok" });
+      onRefresh();
+    } else {
+      setFeedback({ text: res.error || "Could not add schedule task.", tone: "err" });
+    }
+  }
+
+  async function handleDeleteTask(scheduleId: number, taskId: number) {
+    setBusy(true);
+    setFeedback(null);
+    const res = await onPost({ op: "deleteScheduleTask", scheduleId, taskId });
+    setBusy(false);
+    if (res.ok) onRefresh();
+    else setFeedback({ text: res.error || "Could not remove task.", tone: "err" });
   }
 
   return (
@@ -623,7 +1083,7 @@ export function InteractiveSchedulesTab({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-lg font-semibold text-white">Automated Schedules</h1>
-          <p className="text-xs text-slate-400">Create, run, and manage cron tasks directly in Ptero-fly</p>
+          <p className="text-xs text-slate-400">Create cron schedules, manage tasks, and trigger automated jobs</p>
         </div>
         <div className="flex items-center gap-2">
           <Button type="button" variant="default" size="sm" onClick={onRefresh} disabled={loading}>
@@ -639,32 +1099,74 @@ export function InteractiveSchedulesTab({
         </div>
       </div>
 
+      {feedback && (
+        <div
+          className={`rounded-xl border px-3.5 py-2 text-xs ${
+            feedback.tone === "err"
+              ? "border-rose-500/35 bg-rose-500/10 text-rose-200"
+              : "border-emerald-500/35 bg-emerald-500/10 text-emerald-200"
+          }`}
+        >
+          {feedback.text}
+        </div>
+      )}
+
       {showCreate && (
-        <Panel>
+        <Panel className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs text-slate-400">Quick presets:</span>
+            {[
+              { label: "Every Hour", min: "0", hr: "*", dow: "*" },
+              { label: "Every 6h", min: "0", hr: "*/6", dow: "*" },
+              { label: "Daily 04:00", min: "0", hr: "4", dow: "*" },
+              { label: "Weekly Sunday", min: "0", hr: "4", dow: "0" },
+            ].map((p) => (
+              <button
+                key={p.label}
+                type="button"
+                onClick={() => {
+                  setMinute(p.min);
+                  setHour(p.hr);
+                  setDayOfWeek(p.dow);
+                }}
+                className="cursor-pointer rounded-lg border border-[#272d40] bg-[#131722] px-2.5 py-1 text-[11px] font-medium text-slate-300 hover:border-orange-500/50 hover:text-orange-200"
+              >
+                {p.label}
+              </button>
+            ))}
+            <span className="ml-auto font-mono text-[11px] text-orange-300">
+              {describeCron(minute, hour, "*", "*", dayOfWeek)}
+            </span>
+          </div>
+
           <form onSubmit={handleCreate} className="grid grid-cols-1 gap-3 sm:grid-cols-5">
             <input
+              aria-label="Schedule name"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Schedule name"
+              placeholder="Schedule name (e.g. Nightly Restart)"
               required
               className="h-9 rounded-lg border border-[#272d40] bg-[#07090f] px-3 text-sm text-white sm:col-span-2"
             />
             <input
+              aria-label="Cron minute"
               value={minute}
               onChange={(e) => setMinute(e.target.value)}
               placeholder="Minute (0)"
               className="h-9 rounded-lg border border-[#272d40] bg-[#07090f] px-3 font-mono text-sm text-white"
             />
             <input
+              aria-label="Cron hour"
               value={hour}
               onChange={(e) => setHour(e.target.value)}
-              placeholder="Hour (12)"
+              placeholder="Hour (4)"
               className="h-9 rounded-lg border border-[#272d40] bg-[#07090f] px-3 font-mono text-sm text-white"
             />
             <input
+              aria-label="Cron day of week"
               value={dayOfWeek}
               onChange={(e) => setDayOfWeek(e.target.value)}
-              placeholder="Weekday (* or MON)"
+              placeholder="Weekday (*)"
               className="h-9 rounded-lg border border-[#272d40] bg-[#07090f] px-3 font-mono text-sm text-white"
             />
             <div className="flex gap-2 sm:col-span-5">
@@ -685,63 +1187,149 @@ export function InteractiveSchedulesTab({
           <p className="text-center text-sm text-slate-400">No automated schedules configured yet.</p>
         </Panel>
       ) : (
-        <div className="space-y-2.5">
-          {schedules.map(({ attributes: s }) => (
-            <div
-              key={s.id}
-              className="flex flex-col justify-between gap-4 rounded-2xl border border-[#23283b] bg-[#0e111a]/90 p-4 backdrop-blur-md lg:flex-row lg:items-center"
-            >
-              <div className="flex items-center gap-3">
-                <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#272d40] bg-[#141926] text-orange-300">
-                  <CalendarClock className="h-4 w-4" aria-hidden="true" />
-                </span>
-                <div>
-                  <p className="font-semibold text-white">{s.name}</p>
-                  <p className="text-xs text-slate-400">
-                    Last run: {s.last_run_at ? new Date(s.last_run_at).toLocaleString() : "never"}
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-4 font-mono text-xs tabular-nums">
-                {[
-                  ["MIN", s.cron.minute],
-                  ["HR", s.cron.hour],
-                  ["DOM", s.cron.day_of_month],
-                  ["MON", s.cron.month],
-                  ["DOW", s.cron.day_of_week],
-                ].map(([label, val]) => (
-                  <div key={label} className="text-center">
-                    <p className="text-sm font-semibold text-white">{val}</p>
-                    <p className="text-[10px] text-slate-500">{label}</p>
+        <div className="space-y-3">
+          {schedules.map(({ attributes: s }) => {
+            const tasks = s.relationships?.tasks?.data || [];
+            const expanded = expandedId === s.id;
+            const deleting = confirmDeleteId === s.id;
+            return (
+              <div key={s.id} className="overflow-hidden rounded-2xl border border-[#23283b] bg-[#0e111a]/90 backdrop-blur-md">
+                <div className="flex flex-col justify-between gap-4 p-4 lg:flex-row lg:items-center">
+                  <div className="flex items-center gap-3">
+                    <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#272d40] bg-[#141926] text-orange-300">
+                      <CalendarClock className="h-4 w-4" aria-hidden="true" />
+                    </span>
+                    <div>
+                      <p className="font-semibold text-white">{s.name}</p>
+                      <p className="text-xs text-slate-400">
+                        {describeCron(s.cron.minute, s.cron.hour, s.cron.day_of_month, s.cron.month, s.cron.day_of_week)} · Last run:{" "}
+                        {s.last_run_at ? new Date(s.last_run_at).toLocaleString() : "never"}
+                      </p>
+                    </div>
                   </div>
-                ))}
-                <Badge tone={s.is_active ? "green" : "neutral"}>{s.is_active ? "ACTIVE" : "INACTIVE"}</Badge>
-                {canEdit && (
-                  <div className="flex items-center gap-1.5">
-                    <Button
+
+                  <div className="flex flex-wrap items-center gap-2.5 font-mono text-xs tabular-nums">
+                    <button
                       type="button"
-                      variant="default"
-                      size="sm"
-                      onClick={() => void onPost({ op: "executeSchedule", scheduleId: s.id }).then(onRefresh)}
+                      disabled={!canEdit || busy}
+                      onClick={() => canEdit && void handleToggleActive(s)}
+                      title={canEdit ? "Click to toggle Active/Paused" : undefined}
+                      className="cursor-pointer disabled:cursor-default"
                     >
-                      <Play className="h-3 w-3" aria-hidden="true" />
-                      <span>Run</span>
+                      <Badge tone={s.is_active ? "green" : "neutral"}>{s.is_active ? "ACTIVE" : "PAUSED"}</Badge>
+                    </button>
+                    <Button type="button" variant="default" size="sm" onClick={() => setExpandedId(expanded ? null : s.id)}>
+                      Tasks ({tasks.length})
                     </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => void onPost({ op: "deleteSchedule", scheduleId: s.id }).then(onRefresh)}
-                      aria-label={`Delete ${s.name}`}
-                    >
-                      <Trash2 className="h-3.5 w-3.5 text-rose-400" aria-hidden="true" />
-                    </Button>
+                    {canEdit && (
+                      <>
+                        <Button type="button" variant="default" size="sm" onClick={() => void handleRun(s.id)}>
+                          <Play className="h-3 w-3" aria-hidden="true" />
+                          <span>Run</span>
+                        </Button>
+                        {deleting ? (
+                          <div className="flex items-center gap-1">
+                            <Button type="button" variant="danger" size="sm" disabled={busy} onClick={() => void handleDeleteSchedule(s.id)}>
+                              Confirm
+                            </Button>
+                            <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmDeleteId(null)}>
+                              Cancel
+                            </Button>
+                          </div>
+                        ) : (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setConfirmDeleteId(s.id)}
+                            aria-label={`Delete ${s.name}`}
+                          >
+                            <Trash2 className="h-3.5 w-3.5 text-rose-400" aria-hidden="true" />
+                          </Button>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {expanded && (
+                  <div className="space-y-3 border-t border-[#1f2436] bg-[#080a11] p-4">
+                    {tasks.length === 0 ? (
+                      <p className="text-xs text-slate-400">No tasks in this schedule yet. Add one below.</p>
+                    ) : (
+                      <div className="space-y-2">
+                        {tasks.map(({ attributes: t }) => (
+                          <div
+                            key={t.id}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#23283b] bg-[#0e111a] px-3 py-2 text-xs"
+                          >
+                            <div className="flex min-w-0 items-center gap-2.5">
+                              <Badge tone="teal">{t.action}</Badge>
+                              <span className="truncate font-mono text-white">{t.payload || "(empty)"}</span>
+                              <span className="text-slate-400">+{t.time_offset}s delay</span>
+                            </div>
+                            {canEdit && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                disabled={busy}
+                                aria-label={`Remove task ${t.id}`}
+                                onClick={() => void handleDeleteTask(s.id, t.id)}
+                              >
+                                <Trash2 className="h-3.5 w-3.5 text-rose-400" aria-hidden="true" />
+                              </Button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {canEdit && (
+                      <form onSubmit={(e) => void handleAddTask(s.id, e)} className="grid grid-cols-1 gap-2 sm:grid-cols-12">
+                        <select
+                          aria-label="Task action"
+                          value={taskAction}
+                          onChange={(e) => setTaskAction(e.target.value as "command" | "power" | "backup")}
+                          className="h-9 rounded-lg border border-[#272d40] bg-[#07090f] px-2.5 text-xs text-white sm:col-span-3"
+                        >
+                          <option value="command">Send Command</option>
+                          <option value="power">Power Action</option>
+                          <option value="backup">Create Backup</option>
+                        </select>
+                        <input
+                          aria-label="Task payload"
+                          value={taskPayload}
+                          onChange={(e) => setTaskPayload(e.target.value)}
+                          placeholder={
+                            taskAction === "power"
+                              ? "start | restart | stop | kill"
+                              : taskAction === "backup"
+                                ? "Optional ignored files"
+                                : "say Server restarting..."
+                          }
+                          className="h-9 rounded-lg border border-[#272d40] bg-[#07090f] px-3 font-mono text-xs text-white sm:col-span-5"
+                        />
+                        <input
+                          type="number"
+                          min={0}
+                          max={900}
+                          aria-label="Delay in seconds"
+                          value={taskOffset}
+                          onChange={(e) => setTaskOffset(e.target.value)}
+                          placeholder="Delay (s)"
+                          className="h-9 rounded-lg border border-[#272d40] bg-[#07090f] px-2.5 font-mono text-xs text-white sm:col-span-2"
+                        />
+                        <Button type="submit" variant="teal" size="sm" disabled={busy} className="h-9 sm:col-span-2">
+                          Add Task
+                        </Button>
+                      </form>
+                    )}
                   </div>
                 )}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>
@@ -765,13 +1353,16 @@ export function InteractiveNetworkTab({
 }) {
   const [busy, setBusy] = useState(false);
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [editingNotesId, setEditingNotesId] = useState<number | null>(null);
+  const [notesDraft, setNotesDraft] = useState("");
+  const [feedback, setFeedback] = useState<{ text: string; tone: "ok" | "err" } | null>(null);
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-lg font-semibold text-white">Network Allocations</h1>
-          <p className="text-xs text-slate-400">Manage server hostnames, ports, and primary join IP</p>
+          <p className="text-xs text-slate-400">Manage server hostnames, ports, notes, and primary join IP</p>
         </div>
         <div className="flex items-center gap-2">
           <Button type="button" variant="default" size="sm" onClick={onRefresh} disabled={loading}>
@@ -786,9 +1377,15 @@ export function InteractiveNetworkTab({
               disabled={busy}
               onClick={() => {
                 setBusy(true);
-                void onPost({ op: "createAllocation" }).finally(() => {
+                setFeedback(null);
+                void onPost({ op: "createAllocation" }).then((res) => {
                   setBusy(false);
-                  onRefresh();
+                  if (res.ok) {
+                    setFeedback({ text: "Allocation created.", tone: "ok" });
+                    onRefresh();
+                  } else {
+                    setFeedback({ text: res.error || "Failed to create allocation.", tone: "err" });
+                  }
                 });
               }}
             >
@@ -798,6 +1395,18 @@ export function InteractiveNetworkTab({
           )}
         </div>
       </div>
+
+      {feedback && (
+        <div
+          className={`rounded-xl border px-3.5 py-2 text-xs ${
+            feedback.tone === "err"
+              ? "border-rose-500/35 bg-rose-500/10 text-rose-200"
+              : "border-emerald-500/35 bg-emerald-500/10 text-emerald-200"
+          }`}
+        >
+          {feedback.text}
+        </div>
+      )}
 
       {loading && !allocations ? (
         <Panel className="flex items-center justify-center gap-2 py-8 text-sm text-slate-400">
@@ -809,77 +1418,145 @@ export function InteractiveNetworkTab({
           {allocations.map(({ attributes: alloc }) => {
             const host = alloc.ip_alias || alloc.ip;
             const full = `${host}:${alloc.port}`;
+            const editingNotes = editingNotesId === alloc.id;
             return (
               <div
                 key={alloc.id}
-                className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#23283b] bg-[#0e111a]/90 p-4 backdrop-blur-md"
+                className="space-y-2.5 rounded-2xl border border-[#23283b] bg-[#0e111a]/90 p-4 backdrop-blur-md"
               >
-                <div className="flex flex-wrap items-center gap-5">
-                  <Network className="h-5 w-5 text-orange-300" aria-hidden="true" />
-                  <div>
-                    <p className="font-mono text-sm font-semibold text-white">{host}</p>
-                    <p className="text-[10px] uppercase tracking-wider text-slate-500">Hostname</p>
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div className="flex flex-wrap items-center gap-5">
+                    <Network className="h-5 w-5 text-orange-300" aria-hidden="true" />
+                    <div>
+                      <p className="font-mono text-sm font-semibold text-white">{host}</p>
+                      <p className="text-[10px] uppercase tracking-wider text-slate-500">Hostname</p>
+                    </div>
+                    <div>
+                      <p className="font-mono text-sm font-semibold text-white tabular-nums">{alloc.port}</p>
+                      <p className="text-[10px] uppercase tracking-wider text-slate-500">Port</p>
+                    </div>
+                    {alloc.notes && (
+                      <span className="rounded-lg border border-[#23283b] bg-[#090b12] px-2.5 py-1 text-xs text-slate-300">
+                        {alloc.notes}
+                      </span>
+                    )}
                   </div>
-                  <div>
-                    <p className="font-mono text-sm font-semibold text-white tabular-nums">{alloc.port}</p>
-                    <p className="text-[10px] uppercase tracking-wider text-slate-500">Port</p>
-                  </div>
-                  {alloc.notes && (
-                    <span className="rounded-lg border border-[#23283b] bg-[#090b12] px-2.5 py-1 text-xs text-slate-300">
-                      {alloc.notes}
-                    </span>
-                  )}
-                </div>
 
-                <div className="flex items-center gap-2.5">
-                  <CopyButton value={full} label={`allocation ${full}`} compact />
-                  {alloc.is_default ? (
-                    <Badge tone="teal">Primary</Badge>
-                  ) : (
-                    canEdit && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <CopyButton value={full} label={`allocation ${full}`} compact />
+                    {canEdit && (
                       <Button
                         type="button"
                         variant="default"
                         size="sm"
-                        onClick={() => void onPost({ op: "setPrimaryAllocation", allocationId: alloc.id }).then(onRefresh)}
+                        onClick={() => {
+                          if (editingNotes) {
+                            setEditingNotesId(null);
+                          } else {
+                            setEditingNotesId(alloc.id);
+                            setNotesDraft(alloc.notes || "");
+                          }
+                        }}
                       >
-                        Make Primary
+                        <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Notes</span>
                       </Button>
-                    )
-                  )}
-                  {canEdit && (
-                    <Button
-                      type="button"
-                      variant="default"
-                      size="sm"
-                      disabled={alloc.is_default || deletingId === alloc.id}
-                      title={
-                        alloc.is_default
-                          ? "Primary allocation cannot be deleted"
-                          : `Delete allocation ${full}`
-                      }
-                      aria-label={`Delete allocation ${full}`}
-                      onClick={() => {
-                        if (alloc.is_default) return;
-                        setDeletingId(alloc.id);
-                        void onPost({ op: "deleteAllocation", allocationId: alloc.id }).finally(() => {
-                          setDeletingId(null);
-                          onRefresh();
-                        });
-                      }}
-                    >
-                      {deletingId === alloc.id ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin text-rose-400" aria-hidden="true" />
-                      ) : (
-                        <Trash2
-                          className={`h-3.5 w-3.5 ${alloc.is_default ? "text-slate-600" : "text-rose-400"}`}
-                          aria-hidden="true"
-                        />
-                      )}
-                      <span>Delete</span>
-                    </Button>
-                  )}
+                    )}
+                    {alloc.is_default ? (
+                      <Badge tone="teal">Primary</Badge>
+                    ) : (
+                      canEdit && (
+                        <Button
+                          type="button"
+                          variant="default"
+                          size="sm"
+                          onClick={() => {
+                            setFeedback(null);
+                            void onPost({ op: "setPrimaryAllocation", allocationId: alloc.id }).then((res) => {
+                              if (res.ok) onRefresh();
+                              else setFeedback({ text: res.error || "Could not set primary allocation.", tone: "err" });
+                            });
+                          }}
+                        >
+                          Make Primary
+                        </Button>
+                      )
+                    )}
+                    {canEdit && (
+                      <Button
+                        type="button"
+                        variant="default"
+                        size="sm"
+                        disabled={alloc.is_default || deletingId === alloc.id}
+                        title={
+                          alloc.is_default
+                            ? "Primary allocation cannot be deleted"
+                            : `Delete allocation ${full}`
+                        }
+                        aria-label={`Delete allocation ${full}`}
+                        onClick={() => {
+                          if (alloc.is_default) return;
+                          setDeletingId(alloc.id);
+                          setFeedback(null);
+                          void onPost({ op: "deleteAllocation", allocationId: alloc.id }).then((res) => {
+                            setDeletingId(null);
+                            if (res.ok) {
+                              setFeedback({ text: `Deleted ${full}.`, tone: "ok" });
+                              onRefresh();
+                            } else {
+                              setFeedback({ text: res.error || "Failed to delete allocation.", tone: "err" });
+                            }
+                          });
+                        }}
+                      >
+                        {deletingId === alloc.id ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin text-rose-400" aria-hidden="true" />
+                        ) : (
+                          <Trash2
+                            className={`h-3.5 w-3.5 ${alloc.is_default ? "text-slate-600" : "text-rose-400"}`}
+                            aria-hidden="true"
+                          />
+                        )}
+                        <span>Delete</span>
+                      </Button>
+                    )}
+                  </div>
                 </div>
+
+                {editingNotes && canEdit && (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      setBusy(true);
+                      setFeedback(null);
+                      void onPost({ op: "updateAllocationNotes", allocationId: alloc.id, notes: notesDraft }).then((res) => {
+                        setBusy(false);
+                        if (res.ok) {
+                          setEditingNotesId(null);
+                          setFeedback({ text: "Allocation notes updated.", tone: "ok" });
+                          onRefresh();
+                        } else {
+                          setFeedback({ text: res.error || "Could not update allocation notes.", tone: "err" });
+                        }
+                      });
+                    }}
+                    className="flex flex-wrap items-center gap-2 border-t border-[#1f2436] pt-2.5"
+                  >
+                    <input
+                      aria-label={`Notes for ${full}`}
+                      value={notesDraft}
+                      onChange={(e) => setNotesDraft(e.target.value)}
+                      placeholder="Notes (e.g. Geyser UDP, Voice Chat)"
+                      className="h-8 flex-1 rounded-lg border border-[#272d40] bg-[#07090f] px-3 text-xs text-white"
+                    />
+                    <Button type="submit" variant="teal" size="sm" disabled={busy}>
+                      Save Notes
+                    </Button>
+                    <Button type="button" variant="ghost" size="sm" onClick={() => setEditingNotesId(null)}>
+                      Cancel
+                    </Button>
+                  </form>
+                )}
               </div>
             );
           })}
@@ -919,6 +1596,7 @@ export function InteractiveStartupTab({
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [savedKey, setSavedKey] = useState<string | null>(null);
+  const [varError, setVarError] = useState<string | null>(null);
 
   const cmd = startup?.meta?.startup_command || fallbackInvocation;
   const dockerImage = startup?.meta?.docker_image;
@@ -927,12 +1605,15 @@ export function InteractiveStartupTab({
   async function saveVar(key: string, currentVal: string) {
     setSavingKey(key);
     setSavedKey(null);
+    setVarError(null);
     const value = drafts[key] ?? currentVal;
     const res = await onPost({ op: "updateVariable", key, value });
     setSavingKey(null);
     if (res.ok) {
       setSavedKey(key);
       onRefresh();
+    } else {
+      setVarError(res.error || `Failed to save ${key}.`);
     }
   }
 
@@ -973,6 +1654,12 @@ export function InteractiveStartupTab({
         </Button>
       </div>
 
+      {varError && (
+        <div className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2 text-xs text-rose-200">
+          {varError}
+        </div>
+      )}
+
       {loading && !vars ? (
         <Panel className="flex items-center justify-center gap-2 py-8 text-sm text-slate-400">
           <Loader2 className="h-4 w-4 animate-spin text-orange-300" aria-hidden="true" />
@@ -990,6 +1677,7 @@ export function InteractiveStartupTab({
                 </div>
                 <div className="mt-2 flex gap-2">
                   <input
+                    aria-label={v.name}
                     value={current}
                     readOnly={!canEdit}
                     onChange={(e) => setDrafts((prev) => ({ ...prev, [v.env_variable]: e.target.value }))}
@@ -1038,15 +1726,19 @@ export function InteractiveSettingsTab({
   onRenamed: (newName: string) => void;
   onRefresh?: () => void;
 }) {
-  const [name, setName] = useState(meta?.attributes?.name || server.name);
-  const [description, setDescription] = useState(meta?.attributes?.description || "");
+  const [nameDraft, setNameDraft] = useState<string | undefined>(undefined);
+  const [descriptionDraft, setDescriptionDraft] = useState<string | undefined>(undefined);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
   const dockerImages = startup?.meta?.docker_images ? Object.entries(startup.meta.docker_images) : [];
-  const [selectedImage, setSelectedImage] = useState(startup?.meta?.docker_image || "");
+  const [selectedImageDraft, setSelectedImageDraft] = useState<string | undefined>(undefined);
   const [savingImage, setSavingImage] = useState(false);
   const [imageMsg, setImageMsg] = useState<string | null>(null);
+
+  const name = nameDraft ?? meta?.attributes?.name ?? server.name;
+  const description = descriptionDraft ?? meta?.attributes?.description ?? "";
+  const selectedImage = selectedImageDraft ?? startup?.meta?.docker_image ?? "";
 
   const [confirmReinstall, setConfirmReinstall] = useState(false);
   const [reinstalling, setReinstalling] = useState(false);
@@ -1073,7 +1765,7 @@ export function InteractiveSettingsTab({
 
   async function handleSaveDockerImage(e: React.FormEvent) {
     e.preventDefault();
-    const img = selectedImage || startup?.meta?.docker_image || "";
+    const img = selectedImage;
     if (!img) return;
     setSavingImage(true);
     setImageMsg(null);
@@ -1134,7 +1826,7 @@ export function InteractiveSettingsTab({
             <input
               value={name}
               readOnly={!canEdit}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => setNameDraft(e.target.value)}
               className="mt-1 h-9 w-full rounded-lg border border-[#272d40] bg-[#07090f] px-3 text-sm text-white"
             />
           </label>
@@ -1143,7 +1835,7 @@ export function InteractiveSettingsTab({
             <input
               value={description}
               readOnly={!canEdit}
-              onChange={(e) => setDescription(e.target.value)}
+              onChange={(e) => setDescriptionDraft(e.target.value)}
               placeholder="Optional server notes"
               className="mt-1 h-9 w-full rounded-lg border border-[#272d40] bg-[#07090f] px-3 text-sm text-white"
             />
@@ -1184,9 +1876,9 @@ export function InteractiveSettingsTab({
             <label className="block text-xs font-medium text-slate-300">
               Docker / Java Image
               <select
-                value={selectedImage || startup?.meta?.docker_image || ""}
+                value={selectedImage}
                 disabled={!canEdit}
-                onChange={(e) => setSelectedImage(e.target.value)}
+                onChange={(e) => setSelectedImageDraft(e.target.value)}
                 className="mt-1.5 h-9 w-full cursor-pointer rounded-lg border border-[#272d40] bg-[#07090f] px-3 font-mono text-xs text-white disabled:opacity-60"
               >
                 {dockerImages.map(([label, img]) => (
@@ -1398,6 +2090,28 @@ const SUBUSER_PRESETS: Record<"operator" | "developer" | "viewer", { label: stri
   },
 };
 
+const ALL_SUBUSER_PERMISSIONS = [
+  "control.console",
+  "control.start",
+  "control.stop",
+  "control.restart",
+  "file.read",
+  "file.read-content",
+  "file.create",
+  "file.update",
+  "file.delete",
+  "backup.read",
+  "backup.create",
+  "backup.delete",
+  "allocation.read",
+  "startup.read",
+  "startup.update",
+  "database.read",
+  "schedule.read",
+  "schedule.create",
+  "activity.read",
+];
+
 export function InteractiveSubusersTab({
   subusers,
   loading,
@@ -1414,6 +2128,9 @@ export function InteractiveSubusersTab({
   const [showInvite, setShowInvite] = useState(false);
   const [email, setEmail] = useState("");
   const [preset, setPreset] = useState<"operator" | "developer" | "viewer">("operator");
+  const [editingUuid, setEditingUuid] = useState<string | null>(null);
+  const [editPerms, setEditPerms] = useState<string[]>([]);
+  const [confirmRemoveUuid, setConfirmRemoveUuid] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ text: string; tone: "green" | "red" } | null>(null);
 
@@ -1438,8 +2155,27 @@ export function InteractiveSubusersTab({
     }
   }
 
+  async function handleSavePermissions(uuid: string) {
+    if (editPerms.length === 0) {
+      setFeedback({ text: "Select at least one permission.", tone: "red" });
+      return;
+    }
+    setSubmitting(true);
+    setFeedback(null);
+    const res = await onPost({ op: "updateSubuser", uuid, permissions: editPerms });
+    setSubmitting(false);
+    if (res.ok) {
+      setEditingUuid(null);
+      setFeedback({ text: "Subuser permissions updated.", tone: "green" });
+      onRefresh();
+    } else {
+      setFeedback({ text: res.error || "Failed to update permissions.", tone: "red" });
+    }
+  }
+
   async function handleRemove(uuid: string, userEmail: string) {
     setFeedback(null);
+    setConfirmRemoveUuid(null);
     const res = await onPost({ op: "deleteSubuser", uuid });
     if (res.ok) {
       setFeedback({ text: `Removed subuser ${userEmail}.`, tone: "green" });
@@ -1537,33 +2273,368 @@ export function InteractiveSubusersTab({
       ) : (
         <div className="overflow-hidden rounded-xl border border-[#23283b] bg-[#0e111a]/90 backdrop-blur-md">
           <div className="divide-y divide-[#1c2030]">
-            {subusers.map(({ attributes: u }) => (
-              <div key={u.uuid} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="truncate font-semibold text-white">{u.email}</span>
-                    <Badge tone={u["2fa_enabled"] ? "green" : "amber"}>
-                      {u["2fa_enabled"] ? "2FA On" : "No 2FA"}
-                    </Badge>
+            {subusers.map(({ attributes: u }) => {
+              const editing = editingUuid === u.uuid;
+              const removing = confirmRemoveUuid === u.uuid;
+              return (
+                <div key={u.uuid} className="space-y-3 px-4 py-3 text-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="truncate font-semibold text-white">{u.email}</span>
+                        <Badge tone={u["2fa_enabled"] ? "green" : "amber"}>
+                          {u["2fa_enabled"] ? "2FA On" : "No 2FA"}
+                        </Badge>
+                      </div>
+                      <p className="mt-0.5 text-xs text-slate-400">
+                        @{u.username} · {u.permissions.length} permission{u.permissions.length === 1 ? "" : "s"}
+                      </p>
+                    </div>
+                    {canManage && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                          type="button"
+                          variant="default"
+                          size="sm"
+                          onClick={() => {
+                            if (editing) {
+                              setEditingUuid(null);
+                            } else {
+                              setEditingUuid(u.uuid);
+                              setEditPerms(u.permissions);
+                            }
+                          }}
+                        >
+                          <Sliders className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>{editing ? "Close" : "Edit Permissions"}</span>
+                        </Button>
+                        {removing ? (
+                          <div className="flex items-center gap-1">
+                            <Button
+                              type="button"
+                              variant="danger"
+                              size="sm"
+                              onClick={() => void handleRemove(u.uuid, u.email)}
+                            >
+                              Confirm Remove
+                            </Button>
+                            <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmRemoveUuid(null)}>
+                              Cancel
+                            </Button>
+                          </div>
+                        ) : (
+                          <Button
+                            type="button"
+                            variant="danger"
+                            size="sm"
+                            onClick={() => setConfirmRemoveUuid(u.uuid)}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Remove</span>
+                          </Button>
+                        )}
+                      </div>
+                    )}
                   </div>
-                  <p className="mt-0.5 text-xs text-slate-400">
-                    @{u.username} · {u.permissions.length} permission{u.permissions.length === 1 ? "" : "s"}
-                  </p>
+
+                  {editing && canManage && (
+                    <div className="space-y-3 rounded-xl border border-[#23283b] bg-[#080a11] p-3 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-slate-200">Permissions ({editPerms.length})</span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {(["operator", "developer", "viewer"] as const).map((pKey) => (
+                            <button
+                              key={pKey}
+                              type="button"
+                              onClick={() => setEditPerms(SUBUSER_PRESETS[pKey].perms)}
+                              className="cursor-pointer rounded-md border border-[#272d40] bg-[#131722] px-2 py-1 text-[11px] capitalize text-slate-300 hover:text-orange-300"
+                            >
+                              {pKey} preset
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                        {ALL_SUBUSER_PERMISSIONS.map((perm) => {
+                          const checked = editPerms.includes(perm);
+                          return (
+                            <label key={perm} className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#1f2436] bg-[#0b0e17] px-2 py-1.5 font-mono text-[11px] text-slate-300 hover:border-[#2e3650]">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={(e) =>
+                                  setEditPerms((prev) =>
+                                    e.target.checked ? [...prev, perm] : prev.filter((x) => x !== perm)
+                                  )
+                                }
+                                className="h-3.5 w-3.5 accent-orange-600"
+                              />
+                              <span className="truncate">{perm}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+
+                      <div className="flex items-center justify-end gap-2">
+                        <Button type="button" variant="ghost" size="sm" onClick={() => setEditingUuid(null)}>
+                          Cancel
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="teal"
+                          size="sm"
+                          disabled={submitting}
+                          onClick={() => void handleSavePermissions(u.uuid)}
+                        >
+                          {submitting ? "Saving…" : "Save Permissions"}
+                        </Button>
+                      </div>
+                    </div>
+                  )}
                 </div>
-                {canManage && (
-                  <Button
-                    type="button"
-                    variant="danger"
-                    size="sm"
-                    onClick={() => void handleRemove(u.uuid, u.email)}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Remove</span>
-                  </Button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function InteractiveDatabasesTab({
+  databases,
+  loading,
+  canManage,
+  onRefresh,
+  onPost,
+}: {
+  databases: DatabaseItem[] | null;
+  loading: boolean;
+  canManage: boolean;
+  onRefresh: () => void;
+  onPost: PanelPostFn;
+}) {
+  const [showCreate, setShowCreate] = useState(false);
+  const [dbName, setDbName] = useState("");
+  const [remote, setRemote] = useState("%");
+  const [busy, setBusy] = useState(false);
+  const [revealedIds, setRevealedIds] = useState<string[]>([]);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ text: string; tone: "ok" | "err" } | null>(null);
+
+  async function handleCreate(e: React.FormEvent) {
+    e.preventDefault();
+    if (!dbName.trim()) return;
+    setBusy(true);
+    setFeedback(null);
+    const res = await onPost({ op: "createDatabase", database: dbName.trim(), remote: remote.trim() || "%" });
+    setBusy(false);
+    if (res.ok) {
+      setDbName("");
+      setRemote("%");
+      setShowCreate(false);
+      setFeedback({ text: "Database created.", tone: "ok" });
+      onRefresh();
+    } else {
+      setFeedback({ text: res.error || "Could not create database.", tone: "err" });
+    }
+  }
+
+  async function handleRotate(databaseId: string, name: string) {
+    setBusy(true);
+    setFeedback(null);
+    const res = await onPost({ op: "rotateDatabasePassword", databaseId });
+    setBusy(false);
+    if (res.ok) {
+      setFeedback({ text: `Rotated password for ${name}.`, tone: "ok" });
+      onRefresh();
+    } else {
+      setFeedback({ text: res.error || "Failed to rotate password.", tone: "err" });
+    }
+  }
+
+  async function handleDelete(databaseId: string, name: string) {
+    setBusy(true);
+    setFeedback(null);
+    const res = await onPost({ op: "deleteDatabase", databaseId });
+    setBusy(false);
+    setConfirmDeleteId(null);
+    if (res.ok) {
+      setFeedback({ text: `Deleted database ${name}.`, tone: "ok" });
+      onRefresh();
+    } else {
+      setFeedback({ text: res.error || "Failed to delete database.", tone: "err" });
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-lg font-semibold text-white">Databases</h1>
+          <p className="text-xs text-slate-400">Create MySQL databases, copy connection details, and rotate credentials</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button type="button" variant="default" size="sm" onClick={onRefresh} disabled={loading}>
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
+            <span>Refresh</span>
+          </Button>
+          {canManage && (
+            <Button type="button" variant="teal" size="sm" onClick={() => setShowCreate((v) => !v)}>
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>New Database</span>
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {feedback && (
+        <div
+          className={`rounded-xl border px-3.5 py-2 text-xs ${
+            feedback.tone === "err"
+              ? "border-rose-500/35 bg-rose-500/10 text-rose-200"
+              : "border-emerald-500/35 bg-emerald-500/10 text-emerald-200"
+          }`}
+        >
+          {feedback.text}
+        </div>
+      )}
+
+      {showCreate && canManage && (
+        <Panel>
+          <form onSubmit={handleCreate} className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+            <label className="block text-xs text-slate-300 sm:col-span-5">
+              Database Name
+              <input
+                aria-label="Database name"
+                value={dbName}
+                onChange={(e) => setDbName(e.target.value)}
+                required
+                placeholder="luckperms"
+                className="mt-1 h-9 w-full rounded-lg border border-[#272d40] bg-[#07090f] px-3 font-mono text-sm text-white"
+              />
+            </label>
+            <label className="block text-xs text-slate-300 sm:col-span-4">
+              Connections From
+              <input
+                aria-label="Allowed connections host"
+                value={remote}
+                onChange={(e) => setRemote(e.target.value)}
+                placeholder="%"
+                className="mt-1 h-9 w-full rounded-lg border border-[#272d40] bg-[#07090f] px-3 font-mono text-sm text-white"
+              />
+            </label>
+            <div className="flex items-end gap-2 sm:col-span-3">
+              <Button type="submit" variant="teal" size="sm" className="h-9 flex-1" disabled={busy}>
+                {busy ? "Creating…" : "Create"}
+              </Button>
+              <Button type="button" variant="ghost" size="sm" className="h-9" onClick={() => setShowCreate(false)}>
+                Cancel
+              </Button>
+            </div>
+          </form>
+        </Panel>
+      )}
+
+      {loading && !databases ? (
+        <Panel className="flex items-center justify-center gap-2 py-8 text-sm text-slate-400">
+          <Loader2 className="h-4 w-4 animate-spin text-orange-300" aria-hidden="true" />
+          <span>Loading databases…</span>
+        </Panel>
+      ) : !databases ? (
+        <Panel>
+          <p className="text-center text-sm text-slate-400">
+            Database access is unavailable for this API key (requires <code className="font-mono text-slate-300">database.read</code>).
+          </p>
+        </Panel>
+      ) : databases.length === 0 ? (
+        <Panel className="py-10 text-center">
+          <Database className="mx-auto h-7 w-7 text-slate-500" aria-hidden="true" />
+          <p className="mt-2 text-sm text-slate-300">No databases provisioned yet</p>
+        </Panel>
+      ) : (
+        <div className="space-y-2.5">
+          {databases.map(({ attributes: db }) => {
+            const endpoint = `${db.host.address}:${db.host.port}`;
+            const password = db.relationships?.password?.attributes?.password || "";
+            const shown = revealedIds.includes(db.id);
+            const deleting = confirmDeleteId === db.id;
+            return (
+              <div key={db.id} className="space-y-3 rounded-2xl border border-[#23283b] bg-[#0e111a]/90 p-4 backdrop-blur-md">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#272d40] bg-[#141926] text-orange-300">
+                      <Database className="h-4 w-4" aria-hidden="true" />
+                    </span>
+                    <div>
+                      <p className="font-mono text-sm font-semibold text-white">{db.name}</p>
+                      <p className="font-mono text-xs text-slate-400">
+                        {endpoint} · user: <span className="text-slate-200">{db.username}</span> · from {db.connections_from}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <CopyButton value={endpoint} label={`endpoint ${endpoint}`} compact />
+                    <CopyButton value={db.username} label={`username ${db.username}`} compact />
+                    {password && (
+                      <>
+                        <Button
+                          type="button"
+                          variant="default"
+                          size="sm"
+                          onClick={() =>
+                            setRevealedIds((prev) =>
+                              prev.includes(db.id) ? prev.filter((x) => x !== db.id) : [...prev, db.id]
+                            )
+                          }
+                        >
+                          {shown ? <EyeOff className="h-3.5 w-3.5" aria-hidden="true" /> : <Eye className="h-3.5 w-3.5" aria-hidden="true" />}
+                          <span>{shown ? "Hide" : "Password"}</span>
+                        </Button>
+                        <CopyButton value={password} label="database password" compact />
+                      </>
+                    )}
+                    {canManage && (
+                      <>
+                        <Button type="button" variant="default" size="sm" disabled={busy} onClick={() => void handleRotate(db.id, db.name)}>
+                          <KeyRound className="h-3.5 w-3.5 text-orange-300" aria-hidden="true" />
+                          <span>Rotate</span>
+                        </Button>
+                        {deleting ? (
+                          <div className="flex items-center gap-1">
+                            <Button type="button" variant="danger" size="sm" disabled={busy} onClick={() => void handleDelete(db.id, db.name)}>
+                              Confirm
+                            </Button>
+                            <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmDeleteId(null)}>
+                              Cancel
+                            </Button>
+                          </div>
+                        ) : (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            aria-label={`Delete database ${db.name}`}
+                            onClick={() => setConfirmDeleteId(db.id)}
+                          >
+                            <Trash2 className="h-3.5 w-3.5 text-rose-400" aria-hidden="true" />
+                          </Button>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {shown && password && (
+                  <div className="rounded-xl border border-[#1f2436] bg-[#07090f] px-3 py-2 font-mono text-xs text-orange-200">
+                    Password: {password}
+                  </div>
                 )}
               </div>
-            ))}
-          </div>
+            );
+          })}
         </div>
       )}
     </div>
