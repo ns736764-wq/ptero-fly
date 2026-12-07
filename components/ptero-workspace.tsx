@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -41,22 +42,10 @@ import { logout } from "@/app/actions";
 import { rolePermissions } from "@/lib/permissions";
 import { CopyButton } from "./copy-button";
 import { type NavTabId } from "./panel-shell";
-import { PluginsManager } from "./plugins-manager";
-import {
-  InteractiveActivityTab,
-  InteractiveBackupsTab,
-  InteractiveFilesTab,
-  InteractiveNetworkTab,
-  InteractiveSchedulesTab,
-  InteractiveSettingsTab,
-  InteractiveStartupTab,
-  InteractiveSubusersTab,
-  type SafeServer,
-} from "./ptero-tabs";
-import { TelemetryCharts, type TelemetrySample } from "./telemetry-charts";
+import type { SafeServer } from "./ptero-tabs";
+import type { TelemetrySample } from "./telemetry-charts";
 import { Badge, Button, Panel } from "./ui";
 import {
-  AddServerPanel,
   formatGiB,
   formatLimitGiB,
   formatUptime,
@@ -71,6 +60,22 @@ import {
   type StartupData,
   type SubuserItem,
 } from "./workspace-views";
+
+const PluginsManager = dynamic(() => import("./plugins-manager").then((m) => m.PluginsManager));
+const TelemetryCharts = dynamic(() => import("./telemetry-charts").then((m) => m.TelemetryCharts), { ssr: false });
+const AddServerPanel = dynamic(() => import("./workspace-views").then((m) => m.AddServerPanel));
+const InteractiveFilesTab = dynamic(() => import("./ptero-tabs").then((m) => m.InteractiveFilesTab));
+const InteractiveBackupsTab = dynamic(() => import("./ptero-tabs").then((m) => m.InteractiveBackupsTab));
+const InteractiveSchedulesTab = dynamic(() => import("./ptero-tabs").then((m) => m.InteractiveSchedulesTab));
+const InteractiveNetworkTab = dynamic(() => import("./ptero-tabs").then((m) => m.InteractiveNetworkTab));
+const InteractiveStartupTab = dynamic(() => import("./ptero-tabs").then((m) => m.InteractiveStartupTab));
+const InteractiveSettingsTab = dynamic(() => import("./ptero-tabs").then((m) => m.InteractiveSettingsTab));
+const InteractiveActivityTab = dynamic(() => import("./ptero-tabs").then((m) => m.InteractiveActivityTab));
+const InteractiveSubusersTab = dynamic(() => import("./ptero-tabs").then((m) => m.InteractiveSubusersTab));
+
+function stripAnsi(input: string) {
+  return input.replace(/\x1b\[[0-9;]*[a-zA-Z]/g, "").replace(/\r/g, "");
+}
 
 function fmtNet(bytes: number) {
   if (bytes >= 1073741824) return `${(bytes / 1073741824).toFixed(2)} GiB`;
@@ -171,6 +176,7 @@ export function PteroWorkspace({
   const [tabLoading, setTabLoading] = useState(false);
 
   const logBoxRef = useRef<HTMLDivElement | null>(null);
+  const wsRef = useRef<WebSocket | null>(null);
   const perms = rolePermissions[activeServer.role];
   const canEditFiles = perms.includes("files.edit");
   const canManage = perms.includes("users.manage");
@@ -354,172 +360,286 @@ export function PteroWorkspace({
 
     const base = `/api/servers/${encodeURIComponent(activeServer.id)}/panel`;
 
-    // Parallel background prefetch of overview + logs + all tabs so switching is 0ms
-    void Promise.allSettled([
-      fetch(`${base}?view=overview`, { cache: "no-store" })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d: { meta?: ServerMeta; usage?: ServerUsage; latencyMs?: number } | null) => {
+    // Single batched bootstrap request (1 auth check instead of 9)
+    void fetch(`${base}?view=bootstrap`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then(
+        (
+          d: {
+            meta?: ServerMeta | null;
+            usage?: ServerUsage | null;
+            latencyMs?: number | null;
+            logs?: string[];
+            files?: ProviderItem[] | null;
+            plugins?: ProviderItem[] | null;
+            backups?: ProviderItem[] | null;
+            startup?: StartupData | null;
+            schedules?: ScheduleItem[] | null;
+            activity?: ActivityItem[] | null;
+            subusers?: SubuserItem[] | null;
+          } | null
+        ) => {
           if (cancelled || !d) return;
+          const patch: CachedServerSnapshot = {};
+
           if (d.meta) {
             setMeta(d.meta);
+            patch.meta = d.meta;
             if (d.meta.attributes?.name) setServerName(d.meta.attributes.name);
             if (d.meta.attributes?.relationships?.allocations?.data) {
               setAllocations(d.meta.attributes.relationships.allocations.data);
-              saveSnapshot({ allocations: d.meta.attributes.relationships.allocations.data });
+              patch.allocations = d.meta.attributes.relationships.allocations.data;
             }
-            saveSnapshot({ meta: d.meta });
           }
           if (d.usage) {
             setUsage(d.usage);
-            saveSnapshot({ usage: d.usage });
+            patch.usage = d.usage;
           }
           if (typeof d.latencyMs === "number") {
             setLatencyMs(d.latencyMs);
-            saveSnapshot({ latencyMs: d.latencyMs });
+            patch.latencyMs = d.latencyMs;
           }
-        }),
-      fetch(`${base}?view=logs`, { cache: "no-store" })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d: { logs?: string[] } | null) => {
-          if (cancelled || !d?.logs || d.logs.length === 0) return;
-          setLogs(d.logs);
-          saveSnapshot({ logs: d.logs });
-        }),
-      fetch(`${base}?view=files&dir=%2F`, { cache: "no-store" })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d: { items?: ProviderItem[] } | null) => {
-          if (cancelled || !d?.items) return;
-          setFiles((prev) => prev ?? d.items!);
-          saveSnapshot({ files: d.items });
-        }),
-      fetch(`${base}?view=plugins`, { cache: "no-store" })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d: { items?: ProviderItem[] } | null) => {
-          if (cancelled || !d?.items) return;
-          setPlugins(d.items);
-          saveSnapshot({ plugins: d.items });
-        }),
-      fetch(`${base}?view=backups`, { cache: "no-store" })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d: { items?: ProviderItem[] } | null) => {
-          if (cancelled || !d?.items) return;
-          setBackups(d.items);
-          saveSnapshot({ backups: d.items });
-        }),
-      fetch(`${base}?view=startup`, { cache: "no-store" })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d: { startup?: StartupData } | null) => {
-          if (cancelled || !d?.startup) return;
-          setStartup(d.startup);
-          saveSnapshot({ startup: d.startup });
-        }),
-      fetch(`${base}?view=schedules`, { cache: "no-store" })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d: { schedules?: ScheduleItem[] } | null) => {
-          if (cancelled || !d?.schedules) return;
-          setSchedules(d.schedules);
-          saveSnapshot({ schedules: d.schedules });
-        }),
-      fetch(`${base}?view=activity`, { cache: "no-store" })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d: { items?: ActivityItem[] } | null) => {
-          if (cancelled || !d?.items) return;
-          setActivity(d.items);
-          saveSnapshot({ activity: d.items });
-        }),
-      fetch(`${base}?view=subusers`, { cache: "no-store" })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d: { subusers?: SubuserItem[] } | null) => {
-          if (cancelled || !d?.subusers) return;
-          setSubusers(d.subusers);
-          saveSnapshot({ subusers: d.subusers });
-        }),
-    ]);
+          if (d.logs && d.logs.length > 0) {
+            setLogs(d.logs);
+            patch.logs = d.logs;
+          }
+          if (d.files) {
+            setFiles((prev) => prev ?? d.files!);
+            patch.files = d.files;
+          }
+          if (d.plugins) {
+            setPlugins(d.plugins);
+            patch.plugins = d.plugins;
+          }
+          if (d.backups) {
+            setBackups(d.backups);
+            patch.backups = d.backups;
+          }
+          if (d.startup) {
+            setStartup(d.startup);
+            patch.startup = d.startup;
+          }
+          if (d.schedules) {
+            setSchedules(d.schedules);
+            patch.schedules = d.schedules;
+          }
+          if (d.activity) {
+            setActivity(d.activity);
+            patch.activity = d.activity;
+          }
+          if (d.subusers) {
+            setSubusers(d.subusers);
+            patch.subusers = d.subusers;
+          }
+          saveSnapshot(patch);
+        }
+      )
+      .catch(() => {});
 
     return () => {
       cancelled = true;
     };
   }, [activeServer.hasToken, activeServer.id, cacheKey, saveSnapshot]);
 
-  // Persistent Server-Sent Events stream (bridges Wings WebSocket with panel Origin or fast 1.2s poll)
+  // Direct browser -> Wings WebSocket (1-hop lowest latency), with automatic SSE fallback
   useEffect(() => {
     if (!activeServer.hasToken || !autoLive) {
       return;
     }
 
-    const es = new EventSource(`/api/servers/${encodeURIComponent(activeServer.id)}/stream`);
+    let disposed = false;
+    let es: EventSource | null = null;
+    let ws: WebSocket | null = null;
+    let wsConnectTimer: ReturnType<typeof setTimeout> | null = null;
 
-    es.onmessage = (evt) => {
-      try {
-        const msg = JSON.parse(evt.data) as {
-          type?: string;
-          mode?: "websocket" | "poll";
-          line?: string;
-          state?: string;
-          cpu?: number;
-          memoryBytes?: number;
-          diskBytes?: number;
-          rxBytes?: number;
-          txBytes?: number;
-          uptime?: number;
-          latencyMs?: number | null;
+    const pushStatsSample = (msg: {
+      state?: string;
+      cpu?: number;
+      memoryBytes?: number;
+      diskBytes?: number;
+      rxBytes?: number;
+      txBytes?: number;
+      uptime?: number;
+      latencyMs?: number | null;
+    }) => {
+      const nextUsage: ServerUsage = {
+        attributes: {
+          current_state: msg.state || "running",
+          resources: {
+            cpu_absolute: msg.cpu ?? 0,
+            memory_bytes: msg.memoryBytes ?? 0,
+            disk_bytes: msg.diskBytes ?? 0,
+            network_rx_bytes: msg.rxBytes ?? 0,
+            network_tx_bytes: msg.txBytes ?? 0,
+            uptime: msg.uptime ?? 0,
+          },
+        },
+      };
+      setUsage(nextUsage);
+      if (typeof msg.latencyMs === "number") setLatencyMs(msg.latencyMs);
+
+      const time = new Date().toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      });
+      setSamples((prev) => [
+        ...prev.slice(-29),
+        {
+          time,
+          cpu: Number((msg.cpu ?? 0).toFixed(2)),
+          memoryMiB: Number(((msg.memoryBytes ?? 0) / 1048576).toFixed(1)),
+          rxKiB: Number(((msg.rxBytes ?? 0) / 1024).toFixed(1)),
+          txKiB: Number(((msg.txBytes ?? 0) / 1024).toFixed(1)),
+        },
+      ]);
+    };
+
+    const startSseFallback = () => {
+      if (disposed || es) return;
+      es = new EventSource(`/api/servers/${encodeURIComponent(activeServer.id)}/stream`);
+      es.onmessage = (evt) => {
+        try {
+          const msg = JSON.parse(evt.data) as {
+            type?: string;
+            mode?: "websocket" | "poll";
+            line?: string;
+            state?: string;
+            cpu?: number;
+            memoryBytes?: number;
+            diskBytes?: number;
+            rxBytes?: number;
+            txBytes?: number;
+            uptime?: number;
+            latencyMs?: number | null;
+          };
+          if (msg.type === "mode" && msg.mode) setStreamMode(msg.mode);
+          else if (msg.type === "console" && msg.line) setLogs((prev) => [...prev.slice(-240), msg.line!]);
+          else if (msg.type === "status" && msg.state) {
+            setUsage((prev) => ({
+              attributes: { current_state: msg.state, resources: prev?.attributes?.resources },
+            }));
+          } else if (msg.type === "stats") {
+            pushStatsSample(msg);
+          }
+        } catch {}
+      };
+      es.onerror = () => setStreamMode("connecting");
+    };
+
+    void fetch(`/api/servers/${encodeURIComponent(activeServer.id)}/websocket`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((creds: { socket?: string; token?: string } | null) => {
+        if (disposed) return;
+        if (!creds?.socket || !creds?.token) {
+          startSseFallback();
+          return;
+        }
+
+        let opened = false;
+        try {
+          ws = new WebSocket(creds.socket);
+          wsRef.current = ws;
+        } catch {
+          startSseFallback();
+          return;
+        }
+
+        wsConnectTimer = setTimeout(() => {
+          if (!opened && !disposed) {
+            try {
+              ws?.close();
+            } catch {}
+            wsRef.current = null;
+            startSseFallback();
+          }
+        }, 2500);
+
+        ws.onopen = () => {
+          if (disposed) return;
+          ws?.send(JSON.stringify({ event: "auth", args: [creds.token] }));
         };
 
-        if (msg.type === "mode" && msg.mode) {
-          setStreamMode(msg.mode);
-        } else if (msg.type === "console" && msg.line) {
-          setLogs((prev) => [...prev.slice(-240), msg.line!]);
-        } else if (msg.type === "status" && msg.state) {
-          setUsage((prev) => ({
-            attributes: {
-              current_state: msg.state,
-              resources: prev?.attributes?.resources,
-            },
-          }));
-        } else if (msg.type === "stats") {
-          const nextUsage: ServerUsage = {
-            attributes: {
-              current_state: msg.state || "running",
-              resources: {
-                cpu_absolute: msg.cpu ?? 0,
-                memory_bytes: msg.memoryBytes ?? 0,
-                disk_bytes: msg.diskBytes ?? 0,
-                network_rx_bytes: msg.rxBytes ?? 0,
-                network_tx_bytes: msg.txBytes ?? 0,
-                uptime: msg.uptime ?? 0,
-              },
-            },
-          };
-          setUsage(nextUsage);
-          if (typeof msg.latencyMs === "number") setLatencyMs(msg.latencyMs);
+        ws.onmessage = (evt) => {
+          try {
+            const payload = JSON.parse(String(evt.data || "{}")) as { event?: string; args?: unknown[] };
+            const ev = payload.event;
+            const args = Array.isArray(payload.args) ? payload.args : [];
 
-          const time = new Date().toLocaleTimeString([], {
-            hour: "2-digit",
-            minute: "2-digit",
-            second: "2-digit",
-          });
-          setSamples((prev) => [
-            ...prev.slice(-29),
-            {
-              time,
-              cpu: Number((msg.cpu ?? 0).toFixed(2)),
-              memoryMiB: Number(((msg.memoryBytes ?? 0) / 1048576).toFixed(1)),
-              rxKiB: Number(((msg.rxBytes ?? 0) / 1024).toFixed(1)),
-              txKiB: Number(((msg.txBytes ?? 0) / 1024).toFixed(1)),
-            },
-          ]);
-        }
-      } catch {
-        // Ignore malformed SSE event
-      }
-    };
+            if (ev === "auth success") {
+              opened = true;
+              if (wsConnectTimer) clearTimeout(wsConnectTimer);
+              setStreamMode("websocket");
+              ws?.send(JSON.stringify({ event: "send logs", args: [null] }));
+              ws?.send(JSON.stringify({ event: "send stats", args: [null] }));
+            } else if (ev === "token expiring") {
+              void fetch(`/api/servers/${encodeURIComponent(activeServer.id)}/websocket`, { cache: "no-store" })
+                .then((r) => (r.ok ? r.json() : null))
+                .then((next: { token?: string } | null) => {
+                  if (next?.token && ws?.readyState === WebSocket.OPEN) {
+                    ws.send(JSON.stringify({ event: "auth", args: [next.token] }));
+                  }
+                })
+                .catch(() => {});
+            } else if (ev === "console output" && typeof args[0] === "string") {
+              const clean = stripAnsi(args[0]).trimEnd();
+              if (clean) setLogs((prev) => [...prev.slice(-240), clean]);
+            } else if (ev === "status" && typeof args[0] === "string") {
+              setUsage((prev) => ({
+                attributes: { current_state: String(args[0]), resources: prev?.attributes?.resources },
+              }));
+            } else if (ev === "stats" && typeof args[0] === "string") {
+              const parsed = JSON.parse(args[0]) as {
+                state?: string;
+                cpu_absolute?: number;
+                memory_bytes?: number;
+                disk_bytes?: number;
+                network?: { rx_bytes?: number; tx_bytes?: number };
+                uptime?: number;
+              };
+              pushStatsSample({
+                state: parsed.state,
+                cpu: parsed.cpu_absolute ?? 0,
+                memoryBytes: parsed.memory_bytes ?? 0,
+                diskBytes: parsed.disk_bytes ?? 0,
+                rxBytes: parsed.network?.rx_bytes ?? 0,
+                txBytes: parsed.network?.tx_bytes ?? 0,
+                uptime: parsed.uptime ?? 0,
+              });
+            }
+          } catch {}
+        };
 
-    es.onerror = () => {
-      setStreamMode("connecting");
-    };
+        ws.onerror = () => {
+          if (!opened && !disposed) {
+            if (wsConnectTimer) clearTimeout(wsConnectTimer);
+            wsRef.current = null;
+            startSseFallback();
+          }
+        };
+
+        ws.onclose = () => {
+          wsRef.current = null;
+          if (!opened && !disposed) {
+            if (wsConnectTimer) clearTimeout(wsConnectTimer);
+            startSseFallback();
+          }
+        };
+      })
+      .catch(() => {
+        if (!disposed) startSseFallback();
+      });
 
     return () => {
-      es.close();
+      disposed = true;
+      if (wsConnectTimer) clearTimeout(wsConnectTimer);
+      wsRef.current = null;
+      if (ws && ws.readyState <= WebSocket.OPEN) {
+        try {
+          ws.close();
+        } catch {}
+      }
+      es?.close();
     };
   }, [activeServer.hasToken, activeServer.id, autoLive]);
 
@@ -548,6 +668,11 @@ export function PteroWorkspace({
     if (!cmd) return;
     setCommandInput("");
     setLogs((prev) => [...prev.slice(-240), `> ${cmd}`]);
+
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ event: "send command", args: [cmd] }));
+      return;
+    }
 
     const res = await postPanelOp({ op: "command", command: cmd });
     if (!res.ok) {

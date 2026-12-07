@@ -1,4 +1,6 @@
 import "server-only";
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import { cookies } from "next/headers";
 import { createClient } from "./supabase/server";
 import { rolePermissions, type Role, type Permission } from "./permissions";
 
@@ -104,7 +106,64 @@ type CachedAccess = {
 };
 
 const accessCache = new Map<string, CachedAccess>();
-const ACCESS_CACHE_TTL_MS = 15000;
+const ACCESS_CACHE_TTL_MS = 120000;
+const ACCESS_COOKIE_TTL_MS = 300000;
+
+function cookieKey(): Buffer {
+  const seed =
+    process.env.PTERO_COOKIE_SECRET ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+    "ptero-fly-ephemeral-key";
+  return createHash("sha256").update(seed).digest();
+}
+
+export function accessCookieName(serverId: string) {
+  return `ptero_fast_${serverId}`;
+}
+
+export function sealAccessCookie(userId: string, serverId: string, server: Server, role: Role): string {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", cookieKey(), iv);
+  const payload = JSON.stringify({
+    u: userId,
+    s: serverId,
+    server,
+    role,
+    exp: Date.now() + ACCESS_COOKIE_TTL_MS,
+  });
+  const enc = Buffer.concat([cipher.update(payload, "utf8"), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${iv.toString("base64url")}.${tag.toString("base64url")}.${enc.toString("base64url")}`;
+}
+
+async function readAccessCookie(userId: string, serverId: string): Promise<CachedAccess | null> {
+  if (process.env.VITEST) return null;
+  try {
+    const store = await cookies();
+    const raw = store.get(accessCookieName(serverId))?.value;
+    if (!raw) return null;
+    const parts = raw.split(".");
+    if (parts.length !== 3) return null;
+    const [ivB64, tagB64, encB64] = parts;
+    const decipher = createDecipheriv("aes-256-gcm", cookieKey(), Buffer.from(ivB64, "base64url"));
+    decipher.setAuthTag(Buffer.from(tagB64, "base64url"));
+    const json = Buffer.concat([decipher.update(Buffer.from(encB64, "base64url")), decipher.final()]).toString("utf8");
+    const parsed = JSON.parse(json) as { u?: string; s?: string; server?: Server; role?: Role; exp?: number };
+    if (
+      parsed.u !== userId ||
+      parsed.s !== serverId ||
+      !parsed.server ||
+      !parsed.role ||
+      !parsed.exp ||
+      parsed.exp <= Date.now()
+    ) {
+      return null;
+    }
+    return { server: parsed.server, role: parsed.role, expiresAt: parsed.exp };
+  } catch {
+    return null;
+  }
+}
 
 export function invalidateServerCache(userId: string, serverId?: string) {
   if (serverId) {
@@ -203,7 +262,13 @@ export async function access(id: string, required: Permission) {
     const cached = accessCache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now()) {
       if (!rolePermissions[cached.role]?.includes(required)) throw Error("Access denied");
-      return { server: cached.server, role: cached.role };
+      return { server: cached.server, role: cached.role, userId: user.id };
+    }
+    const cookieHit = await readAccessCookie(user.id, id);
+    if (cookieHit) {
+      accessCache.set(cacheKey, cookieHit);
+      if (!rolePermissions[cookieHit.role]?.includes(required)) throw Error("Access denied");
+      return { server: cookieHit.server, role: cookieHit.role, userId: user.id };
     }
   }
 
@@ -230,7 +295,7 @@ export async function access(id: string, required: Permission) {
         expiresAt: Date.now() + ACCESS_CACHE_TTL_MS,
       });
     }
-    return { server: servers[id], role: member.role };
+    return { server: servers[id], role: member.role, userId: user.id };
   }
 
   if (member && !rolePermissions[member.role]?.includes(required)) {
@@ -250,7 +315,7 @@ export async function access(id: string, required: Permission) {
           expiresAt: Date.now() + ACCESS_CACHE_TTL_MS,
         });
       }
-      return { server, role };
+      return { server, role, userId: user.id };
     }
   }
 

@@ -33,6 +33,10 @@ const SOURCE_LABELS: Record<PluginSource, string> = {
   curseforge: "CurseForge",
 };
 
+const searchMemCache = new Map<string, { plugins: CatalogPlugin[]; page: number; totalPages: number }>();
+const detailsMemCache = new Map<string, CatalogPluginDetails | null>();
+const versionsMemCache = new Map<string, CatalogVersion[]>();
+
 function formatDownloads(n: number) {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
@@ -260,7 +264,7 @@ export function PluginsManager({
   useEffect(() => {
     let cancelled = false;
 
-    void fetch("/api/plugins/catalog?action=game_versions", { cache: "no-store" })
+    void fetch("/api/plugins/catalog?action=game_versions")
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { releases?: string[]; betas?: string[] } | null) => {
         if (cancelled || !data) return;
@@ -273,20 +277,36 @@ export function PluginsManager({
       })
       .catch(() => {});
 
-    void fetch("/api/plugins/catalog?action=search&source=modrinth&loader=paper&page=1", { cache: "no-store" })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { plugins?: CatalogPlugin[]; page?: number; totalPages?: number } | null) => {
+    const initUrl = "/api/plugins/catalog?action=search&source=modrinth&loader=paper&page=1";
+    const initHit = searchMemCache.get(initUrl);
+    if (initHit) {
+      queueMicrotask(() => {
         if (cancelled) return;
-        setResults(data?.plugins || []);
-        setPage(data?.page || 1);
-        setTotalPages(data?.totalPages || 1);
-      })
-      .catch(() => {
-        if (!cancelled) setCatalogError("Unable to reach plugin catalog.");
-      })
-      .finally(() => {
-        if (!cancelled) setSearching(false);
+        setResults(initHit.plugins);
+        setPage(initHit.page);
+        setTotalPages(initHit.totalPages);
+        setSearching(false);
       });
+    } else {
+      void fetch(initUrl)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data: { plugins?: CatalogPlugin[]; page?: number; totalPages?: number } | null) => {
+          if (cancelled) return;
+          const plugins = data?.plugins || [];
+          const p = data?.page || 1;
+          const tp = data?.totalPages || 1;
+          if (plugins.length > 0) searchMemCache.set(initUrl, { plugins, page: p, totalPages: tp });
+          setResults(plugins);
+          setPage(p);
+          setTotalPages(tp);
+        })
+        .catch(() => {
+          if (!cancelled) setCatalogError("Unable to reach plugin catalog.");
+        })
+        .finally(() => {
+          if (!cancelled) setSearching(false);
+        });
+    }
 
     return () => {
       cancelled = true;
@@ -301,23 +321,32 @@ export function PluginsManager({
       nextVersion = gameVersion,
       nextPage = 1
     ) => {
-      setSearching(true);
       setCatalogError(null);
       setNeedsCfKey(false);
       setPage(nextPage);
-      try {
-        const params = new URLSearchParams({
-          action: "search",
-          source: nextSource,
-          page: String(nextPage),
-        });
-        if (nextQuery.trim()) params.set("query", nextQuery.trim());
-        if (nextLoader) params.set("loader", nextLoader);
-        if (nextVersion) params.set("gameVersion", nextVersion);
 
-        const res = await fetch(`/api/plugins/catalog?${params.toString()}`, {
-          cache: "no-store",
-        });
+      const params = new URLSearchParams({
+        action: "search",
+        source: nextSource,
+        page: String(nextPage),
+      });
+      if (nextQuery.trim()) params.set("query", nextQuery.trim());
+      if (nextLoader) params.set("loader", nextLoader);
+      if (nextVersion) params.set("gameVersion", nextVersion);
+
+      const url = `/api/plugins/catalog?${params.toString()}`;
+      const hit = searchMemCache.get(url);
+      if (hit) {
+        setResults(hit.plugins);
+        setPage(hit.page);
+        setTotalPages(hit.totalPages);
+        setSearching(false);
+        return;
+      }
+
+      setSearching(true);
+      try {
+        const res = await fetch(url);
         const data = (await res.json()) as {
           plugins?: CatalogPlugin[];
           page?: number;
@@ -338,9 +367,13 @@ export function PluginsManager({
           setTotalPages(1);
           return;
         }
-        setResults(data.plugins || []);
-        setPage(data.page || nextPage);
-        setTotalPages(data.totalPages || 1);
+        const plugins = data.plugins || [];
+        const p = data.page || nextPage;
+        const tp = data.totalPages || 1;
+        if (plugins.length > 0) searchMemCache.set(url, { plugins, page: p, totalPages: tp });
+        setResults(plugins);
+        setPage(p);
+        setTotalPages(tp);
       } catch {
         setCatalogError("Unable to reach plugin catalog.");
       } finally {
@@ -377,38 +410,61 @@ export function PluginsManager({
   }, [pluginModal]);
 
   async function openPluginModal(plugin: CatalogPlugin) {
-    setPluginModal({ plugin, details: null, versions: [], loading: true });
-    try {
-      const detailParams = new URLSearchParams({
-        action: "details",
-        source: plugin.source,
-        projectId: plugin.id,
-      });
-      const versionParams = new URLSearchParams({
-        action: "versions",
-        source: plugin.source,
-        projectId: plugin.id,
-      });
-      if (loader) versionParams.set("loader", loader);
-      if (gameVersion) versionParams.set("gameVersion", gameVersion);
+    const detailParams = new URLSearchParams({
+      action: "details",
+      source: plugin.source,
+      projectId: plugin.id,
+    });
+    const versionParams = new URLSearchParams({
+      action: "versions",
+      source: plugin.source,
+      projectId: plugin.id,
+    });
+    if (loader) versionParams.set("loader", loader);
+    if (gameVersion) versionParams.set("gameVersion", gameVersion);
 
+    const detailUrl = `/api/plugins/catalog?${detailParams.toString()}`;
+    const versionUrl = `/api/plugins/catalog?${versionParams.toString()}`;
+    const cachedDetails = detailsMemCache.get(detailUrl);
+    const cachedVersions = versionsMemCache.get(versionUrl);
+
+    if (cachedDetails !== undefined && cachedVersions !== undefined) {
+      setPluginModal({
+        plugin,
+        details: cachedDetails,
+        versions: cachedVersions,
+        loading: false,
+      });
+      return;
+    }
+
+    setPluginModal({
+      plugin,
+      details: cachedDetails ?? null,
+      versions: cachedVersions ?? [],
+      loading: true,
+    });
+    try {
       const [detailRes, versionRes] = await Promise.all([
-        fetch(`/api/plugins/catalog?${detailParams.toString()}`, { cache: "no-store" }),
-        fetch(`/api/plugins/catalog?${versionParams.toString()}`, { cache: "no-store" }),
+        cachedDetails !== undefined ? Promise.resolve(null) : fetch(detailUrl),
+        cachedVersions !== undefined ? Promise.resolve(null) : fetch(versionUrl),
       ]);
-      const detailData = detailRes.ok
-        ? ((await detailRes.json()) as { details?: CatalogPluginDetails })
-        : {};
-      const versionData = versionRes.ok
-        ? ((await versionRes.json()) as { versions?: CatalogVersion[] })
-        : {};
+      const detailData =
+        detailRes && detailRes.ok ? ((await detailRes.json()) as { details?: CatalogPluginDetails }) : null;
+      const versionData =
+        versionRes && versionRes.ok ? ((await versionRes.json()) as { versions?: CatalogVersion[] }) : null;
+
+      const finalDetails = cachedDetails !== undefined ? cachedDetails : detailData?.details || null;
+      const finalVersions = cachedVersions !== undefined ? cachedVersions : versionData?.versions || [];
+      if (detailData) detailsMemCache.set(detailUrl, finalDetails);
+      if (versionData) versionsMemCache.set(versionUrl, finalVersions);
 
       setPluginModal((prev) =>
         prev && prev.plugin.id === plugin.id
           ? {
               plugin,
-              details: detailData.details || null,
-              versions: versionData.versions || [],
+              details: finalDetails,
+              versions: finalVersions,
               loading: false,
             }
           : prev

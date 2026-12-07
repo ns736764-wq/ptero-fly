@@ -1,11 +1,22 @@
 import { NextResponse } from "next/server";
-import { access, clientApi, clientApiRequest, clientApiText, readLatestConsoleLogs, timedClientGet } from "@/lib/hosting";
+import {
+  access,
+  accessCookieName,
+  clientApi,
+  clientApiRequest,
+  clientApiText,
+  readLatestConsoleLogs,
+  sealAccessCookie,
+  timedClientGet,
+} from "@/lib/hosting";
 import type { Permission } from "@/lib/permissions";
 
 export const dynamic = "force-dynamic";
 
 const allowedPluginHosts = new Set([
   "cdn.modrinth.com",
+  "hangarcdn.papermc.io",
+  "hangar.papermc.io",
   "edge.forgecdn.net",
   "mediafilez.forgecdn.net",
   "media.forgecdn.net",
@@ -40,9 +51,60 @@ export async function GET(
   const view = url.searchParams.get("view") || "overview";
 
   try {
-    const { server, role } = await access(id, "server.view");
+    const { server, role, userId } = await access(id, "server.view");
     if (!server.token) {
       return NextResponse.json({ error: "Provider-only server", role }, { status: 404 });
+    }
+
+    if (view === "bootstrap") {
+      const [
+        metaRes,
+        usageRes,
+        logsRes,
+        filesRes,
+        pluginsRes,
+        backupsRes,
+        startupRes,
+        schedulesRes,
+        activityRes,
+        subusersRes,
+      ] = await Promise.allSettled([
+        timedClientGet(server, ""),
+        timedClientGet(server, "/resources"),
+        readLatestConsoleLogs(server, 120),
+        clientApi(server, "/files/list?directory=%2F"),
+        clientApi(server, "/files/list?directory=%2Fplugins"),
+        clientApi(server, "/backups"),
+        clientApi(server, "/startup"),
+        clientApi(server, "/schedules"),
+        clientApi(server, "/activity"),
+        clientApi(server, "/users"),
+      ]);
+
+      const metaTimed = metaRes.status === "fulfilled" ? metaRes.value : null;
+      const usageTimed = usageRes.status === "fulfilled" ? usageRes.value : null;
+      const res = NextResponse.json({
+        meta: metaTimed?.data ?? null,
+        usage: usageTimed?.data ?? null,
+        latencyMs: usageTimed?.latencyMs ?? metaTimed?.latencyMs ?? null,
+        logs: logsRes.status === "fulfilled" ? logsRes.value || [] : [],
+        files: filesRes.status === "fulfilled" ? filesRes.value?.data || [] : null,
+        plugins: pluginsRes.status === "fulfilled" ? pluginsRes.value?.data || [] : null,
+        backups: backupsRes.status === "fulfilled" ? backupsRes.value?.data || [] : null,
+        startup: startupRes.status === "fulfilled" ? startupRes.value || null : null,
+        schedules: schedulesRes.status === "fulfilled" ? schedulesRes.value?.data || [] : null,
+        activity: activityRes.status === "fulfilled" ? activityRes.value?.data || null : null,
+        subusers: subusersRes.status === "fulfilled" ? subusersRes.value?.data || null : null,
+      });
+
+      res.cookies.set(accessCookieName(id), sealAccessCookie(userId, id, server, role), {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: process.env.NODE_ENV === "production",
+        maxAge: 300,
+        path: "/",
+      });
+      return res;
     }
 
     if (view === "overview") {

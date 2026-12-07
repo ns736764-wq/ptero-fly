@@ -2,6 +2,14 @@ import { NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
 
+function cachedJson(data: unknown, maxAge = 120) {
+  return NextResponse.json(data, {
+    headers: {
+      "Cache-Control": `public, s-maxage=${maxAge}, stale-while-revalidate=${maxAge * 5}`,
+    },
+  });
+}
+
 export type CatalogPlugin = {
   id: string;
   source: "modrinth" | "curseforge" | "hangar";
@@ -168,7 +176,7 @@ export async function GET(request: Request) {
         .filter((v) => v.version_type === "snapshot" || v.version_type === "beta")
         .slice(0, 18)
         .map((v) => v.version);
-      return NextResponse.json({ releases, betas });
+      return cachedJson({ releases, betas });
     }
 
     if (action === "details") {
@@ -214,7 +222,7 @@ export async function GET(request: Request) {
           loaders: p.loaders || [],
           links,
         };
-        return NextResponse.json({ details });
+        return cachedJson({ details });
       }
 
       if (source === "hangar") {
@@ -255,7 +263,7 @@ export async function GET(request: Request) {
           loaders,
           links,
         };
-        return NextResponse.json({ details });
+        return cachedJson({ details });
       }
 
       // CurseForge details
@@ -296,7 +304,7 @@ export async function GET(request: Request) {
         loaders: ["bukkit"],
         links,
       };
-      return NextResponse.json({ details });
+      return cachedJson({ details });
     }
 
     if (action === "versions") {
@@ -346,7 +354,7 @@ export async function GET(request: Request) {
               publishedAt: v.date_published,
             };
           });
-        return NextResponse.json({ versions });
+        return cachedJson({ versions });
       }
 
       if (source === "hangar") {
@@ -390,7 +398,7 @@ export async function GET(request: Request) {
             };
           })
           .filter((v): v is CatalogVersion => Boolean(v && v.downloadUrl));
-        return NextResponse.json({ versions });
+        return cachedJson({ versions });
       }
 
       // CurseForge versions
@@ -433,7 +441,7 @@ export async function GET(request: Request) {
           loaders: ["bukkit"],
           publishedAt: f.fileDate,
         }));
-      return NextResponse.json({ versions });
+      return cachedJson({ versions });
     }
 
     // Search action
@@ -486,7 +494,7 @@ export async function GET(request: Request) {
         categories: (hit.display_categories || hit.categories || []).slice(0, 4),
         pageUrl: `https://modrinth.com/plugin/${hit.slug}`,
       }));
-      return NextResponse.json({ plugins, page, totalPages });
+      return cachedJson({ plugins, page, totalPages });
     }
 
     if (source === "hangar") {
@@ -529,7 +537,7 @@ export async function GET(request: Request) {
           pageUrl: `https://hangar.papermc.io/${encodeURIComponent(owner)}/${encodeURIComponent(slug)}`,
         };
       });
-      return NextResponse.json({ plugins, page, totalPages });
+      return cachedJson({ plugins, page, totalPages });
     }
 
     // CurseForge search (gameId=432 Minecraft, classId=5 Bukkit Plugins)
@@ -584,7 +592,7 @@ export async function GET(request: Request) {
       };
     });
 
-    return NextResponse.json({ plugins, page, totalPages });
+    return cachedJson({ plugins, page, totalPages });
   } catch {
     return NextResponse.json({ error: "Plugin catalog request failed" }, { status: 500 });
   }
