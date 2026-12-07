@@ -171,3 +171,48 @@ it("validates pullFile URLs and supports SSH key add/remove under account ops", 
     fingerprint: "AbCdEf123456",
   });
 });
+
+it("disallows API key creation/deletion on Ptero-Fly and supports 2FA + SSH fallbacks", async () => {
+  hosting.access.mockResolvedValue({ server: { token: "test" }, role: "owner", userId: "customer" });
+
+  for (const op of ["createApiKey", "deleteApiKey"]) {
+    const res = await POST(new Request(url, { method: "POST", body: JSON.stringify({ op }) }), context);
+    expect(res.status).toBe(400);
+    expect(hosting.clientAccountApiRequest).not.toHaveBeenCalled();
+  }
+
+  hosting.clientAccountApiRequest
+    .mockResolvedValueOnce({ attributes: { username: "ns736764" } })
+    .mockResolvedValueOnce({ data: [] })
+    .mockResolvedValueOnce({ data: [] });
+
+  const acctRes = await GET(new Request(url + "?view=account"), context);
+  expect(acctRes.status).toBe(200);
+  expect(hosting.clientAccountApiRequest.mock.calls.map(([, , path]) => path)).not.toContain("/account/api-keys");
+
+  hosting.clientAccountApiRequest
+    .mockRejectedValueOnce(new Error("MethodNotAllowedHttpException"))
+    .mockResolvedValueOnce(null);
+  const disableRes = await POST(
+    new Request(url, { method: "POST", body: JSON.stringify({ op: "disableTwoFactor", password: "secret" }) }),
+    context
+  );
+  expect(disableRes.status).toBe(200);
+  expect(hosting.clientAccountApiRequest).toHaveBeenCalledWith(expect.anything(), "DELETE", "/account/two-factor", {
+    password: "secret",
+  });
+
+  hosting.clientAccountApiRequest
+    .mockRejectedValueOnce(new Error("404 NotFoundHttpException"))
+    .mockResolvedValueOnce(null);
+  const delSshRes = await POST(
+    new Request(url, { method: "POST", body: JSON.stringify({ op: "deleteSshKey", fingerprint: "AbCdEf123456" }) }),
+    context
+  );
+  expect(delSshRes.status).toBe(200);
+  expect(hosting.clientAccountApiRequest).toHaveBeenCalledWith(
+    expect.anything(),
+    "DELETE",
+    "/account/ssh-keys/AbCdEf123456"
+  );
+});

@@ -201,8 +201,8 @@ function EntryView({ configured, unavailable }: { configured: boolean; unavailab
     },
     {
       icon: <KeyRound className="h-4 w-4 text-violet-300" aria-hidden="true" />,
-      title: "Files (chmod / URL Pull), Databases & Account Keys",
-      desc: "Upload, compress, chmod, or pull remote archives, manage MySQL DBs, dynamic subusers, 2FA, API & SSH keys.",
+      title: "Files (chmod / URL Pull), Databases & SSH Keys",
+      desc: "Upload, compress, chmod, or pull remote archives, manage MySQL DBs, dynamic subusers, 2FA & SSH keys.",
     },
   ];
 
@@ -221,7 +221,7 @@ function EntryView({ configured, unavailable }: { configured: boolean; unavailab
             Instant Minecraft server control, built cleanly.
           </h1>
           <p className="mt-3 text-sm leading-relaxed text-slate-300">
-            Connect any Pterodactyl panel with just your Panel URL and API key. Stream console output, edit or chmod configs, track automated backups with live progress rings, install plugins, and manage account SSH/API keys in one workspace.
+            Connect any Pterodactyl panel with just your Panel URL and API key. Stream console output, edit or chmod configs, track automated backups with live progress rings, install plugins, and manage 2FA &amp; SFTP SSH keys in one workspace.
           </p>
         </div>
 

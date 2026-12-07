@@ -33,7 +33,7 @@ function ConnectSubmitContent({ isPreview }: { isPreview: boolean }) {
           className="mt-1.5 h-11 w-full rounded-xl border border-[#272d40] bg-[#07090f] px-3.5 font-mono text-sm text-white placeholder:text-slate-500 focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-500/25 disabled:opacity-50"
         />
         <span className="mt-1.5 block text-[11px] text-slate-400">
-          Queries <code className="font-mono text-slate-300">GET /api/client</code> to automatically discover all your Minecraft servers, specs, join IP, SFTP endpoint, files, plugins, automated schedule backups, databases, and account keys.
+          Queries <code className="font-mono text-slate-300">GET /api/client</code> to automatically discover all your Minecraft servers, specs, join IP, SFTP endpoint, files, plugins, automated schedule backups, databases, 2FA &amp; SSH keys.
         </span>
       </label>
 

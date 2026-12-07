@@ -9,22 +9,60 @@ import {
   Mail,
   Plus,
   RefreshCw,
-  Shield,
   ShieldCheck,
-  Terminal,
   Trash2,
 } from "lucide-react";
 import { CopyButton } from "./copy-button";
 import type { PanelPostFn } from "./ptero-tabs";
-import { Badge, Button, Panel } from "./ui";
-import type { ActivityItem, PteroAccountInfo, PteroApiKey, PteroSshKey } from "./workspace-views";
+import { Badge, Button, Panel, type BadgeTone } from "./ui";
+import type { ActivityItem, PteroAccountInfo, PteroSshKey } from "./workspace-views";
 
 export type AccountSnapshot = {
   account: PteroAccountInfo | null;
   sshKeys: PteroSshKey[] | null;
-  apiKeys: PteroApiKey[] | null;
   accountActivity: ActivityItem[] | null;
+  errors?: {
+    account?: string;
+    sshKeys?: string;
+    accountActivity?: string;
+  };
 };
+
+function formatAccountEvent(event: string, properties?: Record<string, unknown>): {
+  label: string;
+  detail?: string;
+  tone: BadgeTone;
+} {
+  const propIdentifier = typeof properties?.identifier === "string" ? properties.identifier : undefined;
+  const propFingerprint = typeof properties?.fingerprint === "string" ? properties.fingerprint : undefined;
+  const map: Record<string, { label: string; detail?: string; tone: BadgeTone }> = {
+    "auth:success": { label: "Logged in", tone: "green" },
+    "auth:fail": { label: "Failed log in", tone: "red" },
+    "user:account.email-changed": { label: "Updated account email", tone: "amber" },
+    "user:account.password-changed": { label: "Changed password", tone: "amber" },
+    "user:two-factor.create": { label: "Enabled two-factor auth", tone: "green" },
+    "user:two-factor.delete": { label: "Disabled two-factor auth", tone: "red" },
+    "user:api-key.create": {
+      label: propIdentifier ? `Created API key ${propIdentifier}` : "Created API key",
+      tone: "teal",
+    },
+    "user:api-key.delete": {
+      label: propIdentifier ? `Deleted API key ${propIdentifier}` : "Deleted API key",
+      tone: "red",
+    },
+    "user:ssh-key.create": {
+      label: "Added SSH key",
+      detail: propFingerprint,
+      tone: "green",
+    },
+    "user:ssh-key.delete": {
+      label: "Removed SSH key",
+      detail: propFingerprint,
+      tone: "red",
+    },
+  };
+  return map[event] || { label: event, detail: propIdentifier || propFingerprint, tone: "neutral" };
+}
 
 export function InteractiveAccountTab({
   serverId,
@@ -55,14 +93,9 @@ export function InteractiveAccountTab({
   const [totpSetup, setTotpSetup] = useState<{ imageUrl?: string; secret?: string } | null>(null);
   const [totpCode, setTotpCode] = useState("");
   const [totpPassword, setTotpPassword] = useState("");
+  const [recoveryTokens, setRecoveryTokens] = useState<string[] | null>(null);
   const [disable2faPassword, setDisable2faPassword] = useState("");
   const [showDisable2fa, setShowDisable2fa] = useState(false);
-
-  // API keys state
-  const [apiKeyDesc, setApiKeyDesc] = useState("");
-  const [apiKeyIps, setApiKeyIps] = useState("");
-  const [createdToken, setCreatedToken] = useState<string | null>(null);
-  const [confirmDeleteKeyId, setConfirmDeleteKeyId] = useState<string | null>(null);
 
   // SSH keys state
   const [sshKeyName, setSshKeyName] = useState("");
@@ -73,7 +106,7 @@ export function InteractiveAccountTab({
     return (
       <Panel>
         <p className="text-sm text-slate-400">
-          Owner / management permissions are required to view panel account credentials, API keys, and SSH keys.
+          Owner / management permissions are required to view panel account settings, 2FA, SSH keys, and account activity.
         </p>
       </Panel>
     );
@@ -81,7 +114,6 @@ export function InteractiveAccountTab({
 
   const profile = data?.account;
   const sshKeys = data?.sshKeys || [];
-  const apiKeys = data?.apiKeys || [];
   const accountActivity = data?.accountActivity || [];
 
   async function handleUpdateEmail(e: React.FormEvent) {
@@ -124,6 +156,7 @@ export function InteractiveAccountTab({
   async function handleFetchTwoFactorSetup() {
     setBusy(true);
     setMsg(null);
+    setRecoveryTokens(null);
     try {
       const res = await fetch(`/api/servers/${encodeURIComponent(serverId)}/panel?view=twoFactorSetup`, {
         cache: "no-store",
@@ -151,6 +184,10 @@ export function InteractiveAccountTab({
     const res = await onPost({ op: "enableTwoFactor", code: totpCode.trim(), password: totpPassword });
     setBusy(false);
     if (res.ok) {
+      const recovery = res.recovery as { attributes?: { tokens?: string[] } } | undefined;
+      if (Array.isArray(recovery?.attributes?.tokens) && recovery.attributes.tokens.length > 0) {
+        setRecoveryTokens(recovery.attributes.tokens);
+      }
       setTotpSetup(null);
       setTotpCode("");
       setTotpPassword("");
@@ -174,48 +211,6 @@ export function InteractiveAccountTab({
       onRefresh();
     } else {
       setMsg({ text: res.error || "Could not disable 2FA.", tone: "err" });
-    }
-  }
-
-  async function handleCreateApiKey(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setMsg(null);
-    setCreatedToken(null);
-    const ips = apiKeyIps
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const res = await onPost({ op: "createApiKey", description: apiKeyDesc.trim(), allowed_ips: ips });
-    setBusy(false);
-    if (res.ok) {
-      const keyData = res.apiKey as { attributes?: { identifier?: string }; meta?: { secret_token?: string } } | undefined;
-      const fullSecret =
-        keyData?.attributes?.identifier && keyData?.meta?.secret_token
-          ? `${keyData.attributes.identifier}${keyData.meta.secret_token.startsWith(keyData.attributes.identifier) ? "" : ""}`
-          : null;
-      const tokenStr = keyData?.meta?.secret_token || fullSecret;
-      if (tokenStr) setCreatedToken(tokenStr);
-      setApiKeyDesc("");
-      setApiKeyIps("");
-      setMsg({ text: "Client API key created. Copy the secret token now—it will not be shown again.", tone: "ok" });
-      onRefresh();
-    } else {
-      setMsg({ text: res.error || "Could not create API key.", tone: "err" });
-    }
-  }
-
-  async function handleDeleteApiKey(identifier: string) {
-    setBusy(true);
-    setMsg(null);
-    const res = await onPost({ op: "deleteApiKey", identifier });
-    setBusy(false);
-    setConfirmDeleteKeyId(null);
-    if (res.ok) {
-      setMsg({ text: "API key revoked.", tone: "ok" });
-      onRefresh();
-    } else {
-      setMsg({ text: res.error || "Could not revoke API key.", tone: "err" });
     }
   }
 
@@ -258,9 +253,9 @@ export function InteractiveAccountTab({
               <KeyRound className="h-4 w-4" aria-hidden="true" />
             </span>
             <div>
-              <h1 className="text-lg font-semibold text-white">Panel Account &amp; Security</h1>
+              <h1 className="text-lg font-semibold text-white">Account, 2FA &amp; SSH Keys</h1>
               <p className="text-xs text-slate-400">
-                Manage Pterodactyl profile, 2FA, Client API keys, SFTP SSH keys, and security audit logs
+                Manage panel email, password, two-factor authentication, SFTP SSH keys, and account activity
               </p>
             </div>
           </div>
@@ -274,6 +269,10 @@ export function InteractiveAccountTab({
           <p className={`mt-3 text-xs ${msg.tone === "err" ? "text-rose-300" : "text-orange-300"}`}>
             {msg.text}
           </p>
+        )}
+
+        {data?.errors?.account && (
+          <p className="mt-2 text-xs text-amber-300">Profile warning: {data.errors.account}</p>
         )}
 
         {loading && !data ? (
@@ -339,7 +338,7 @@ export function InteractiveAccountTab({
             </div>
 
             {/* Password & 2FA */}
-            <div className="rounded-xl border border-[#23283b] bg-[#090b12]/90 p-4 space-y-4">
+            <div className="space-y-4 rounded-xl border border-[#23283b] bg-[#090b12]/90 p-4">
               <div>
                 <span className="inline-flex items-center gap-2 text-sm font-semibold text-white">
                   <Lock className="h-4 w-4 text-orange-300" aria-hidden="true" />
@@ -418,6 +417,7 @@ export function InteractiveAccountTab({
                     )}
                     <div className="grid grid-cols-2 gap-2">
                       <input
+                        required
                         aria-label="6-digit 2FA verification code"
                         value={totpCode}
                         onChange={(e) => setTotpCode(e.target.value)}
@@ -427,10 +427,11 @@ export function InteractiveAccountTab({
                       />
                       <input
                         type="password"
+                        required
                         aria-label="Current password for 2FA"
                         value={totpPassword}
                         onChange={(e) => setTotpPassword(e.target.value)}
-                        placeholder="Password (if required)"
+                        placeholder="Current password"
                         className="h-8 rounded border border-[#272d40] bg-[#0b0e17] px-2.5 text-xs text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
                       />
                     </div>
@@ -443,6 +444,20 @@ export function InteractiveAccountTab({
                       </Button>
                     </div>
                   </form>
+                )}
+
+                {recoveryTokens && (
+                  <div className="mt-3 space-y-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-emerald-200">Save your 2FA backup recovery tokens:</span>
+                      <CopyButton value={recoveryTokens.join("\n")} label="Copy All" compact />
+                    </div>
+                    <div className="grid grid-cols-2 gap-1 font-mono text-white">
+                      {recoveryTokens.map((t) => (
+                        <code key={t} className="rounded bg-[#07090f]/80 px-2 py-1">{t}</code>
+                      ))}
+                    </div>
+                  </div>
                 )}
 
                 {showDisable2fa && (
@@ -467,188 +482,148 @@ export function InteractiveAccountTab({
         )}
       </Panel>
 
-      {/* Client API Keys */}
-      <Panel>
-        <div className="flex items-center justify-between gap-2 border-b border-[#23283b] pb-3">
-          <div className="flex items-center gap-2">
-            <Shield className="h-4 w-4 text-orange-300" aria-hidden="true" />
-            <h2 className="text-sm font-semibold text-white">Client API Keys</h2>
+      {/* SFTP SSH Keys (Add + Existing Keys) */}
+      <div className="grid gap-5 lg:grid-cols-2">
+        <Panel>
+          <div className="flex items-center gap-2 border-b border-[#23283b] pb-3">
+            <Plus className="h-4 w-4 text-orange-300" aria-hidden="true" />
+            <h2 className="text-sm font-semibold text-white">Add SSH Key</h2>
           </div>
-          <span className="font-mono text-xs text-slate-400 tabular-nums">{apiKeys.length} active</span>
-        </div>
 
-        <form onSubmit={handleCreateApiKey} className="mt-3 grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
-          <input
-            required
-            aria-label="API key description"
-            value={apiKeyDesc}
-            onChange={(e) => setApiKeyDesc(e.target.value)}
-            placeholder="Description (e.g. Deploy script)"
-            className="h-9 rounded-lg border border-[#272d40] bg-[#07090f] px-3 text-sm text-white placeholder:text-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
-          />
-          <input
-            aria-label="Allowed IPs comma separated"
-            value={apiKeyIps}
-            onChange={(e) => setApiKeyIps(e.target.value)}
-            placeholder="Allowed IPs (optional, comma-separated)"
-            className="h-9 rounded-lg border border-[#272d40] bg-[#07090f] px-3 font-mono text-xs text-white placeholder:text-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
-          />
-          <Button type="submit" variant="teal" size="sm" className="h-9 px-4" disabled={busy}>
-            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Create Key</span>
-          </Button>
-        </form>
-
-        {createdToken && (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2.5 text-xs">
-            <div className="min-w-0 flex-1">
-              <p className="font-semibold text-emerald-200">New API Key Secret (shown once):</p>
-              <code className="mt-0.5 block break-all font-mono text-white">{createdToken}</code>
+          <form onSubmit={handleAddSshKey} className="mt-3 space-y-3">
+            <label className="block text-xs font-medium uppercase tracking-wider text-slate-400">
+              SSH Key Name
+              <input
+                required
+                aria-label="SSH key name"
+                value={sshKeyName}
+                onChange={(e) => setSshKeyName(e.target.value)}
+                placeholder="e.g. Work Laptop"
+                className="mt-1.5 h-9 w-full rounded-lg border border-[#272d40] bg-[#07090f] px-3 text-sm normal-case text-white placeholder:text-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+              />
+            </label>
+            <label className="block text-xs font-medium uppercase tracking-wider text-slate-400">
+              Public Key
+              <textarea
+                required
+                rows={4}
+                aria-label="SSH public key"
+                value={sshPublicKey}
+                onChange={(e) => setSshPublicKey(e.target.value)}
+                placeholder="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5..."
+                className="mt-1.5 w-full rounded-lg border border-[#272d40] bg-[#07090f] p-3 font-mono text-xs normal-case text-white placeholder:text-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+              />
+              <span className="mt-1 block text-[11px] normal-case text-slate-500">
+                Enter your public SSH key (`ssh-ed25519`, `ssh-rsa`, `ecdsa-sha2`, or hardware `sk-ssh-ed25519`).
+              </span>
+            </label>
+            <div className="flex justify-end">
+              <Button type="submit" variant="teal" size="sm" className="h-9 px-5" disabled={busy}>
+                Save SSH Key
+              </Button>
             </div>
-            <CopyButton value={createdToken} label="Copy Token" />
+          </form>
+        </Panel>
+
+        <Panel>
+          <div className="flex items-center justify-between gap-2 border-b border-[#23283b] pb-3">
+            <div className="flex items-center gap-2">
+              <KeyRound className="h-4 w-4 text-orange-300" aria-hidden="true" />
+              <h2 className="text-sm font-semibold text-white">SSH Keys</h2>
+            </div>
+            <span className="font-mono text-xs text-slate-400 tabular-nums">{sshKeys.length} keys</span>
           </div>
-        )}
 
-        {apiKeys.length === 0 ? (
-          <p className="mt-3 text-xs text-slate-500">No Client API keys found for this panel account.</p>
-        ) : (
-          <ul className="mt-3 divide-y divide-[#1f2436] overflow-hidden rounded-xl border border-[#23283b] bg-[#090b12]/90">
-            {apiKeys.map((k) => {
-              const a = k.attributes;
-              const isConfirming = confirmDeleteKeyId === a.identifier;
-              return (
-                <li key={a.identifier} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs">
-                  <div className="min-w-0">
-                    <p className="font-medium text-white">{a.description}</p>
-                    <p className="font-mono text-slate-400">
-                      {a.identifier}
-                      {a.allowed_ips && a.allowed_ips.length > 0 ? ` · IPs: ${a.allowed_ips.join(", ")}` : " · Any IP"}
-                      {a.last_used_at ? ` · Last used ${new Date(a.last_used_at).toLocaleDateString()}` : " · Never used"}
-                    </p>
-                  </div>
-                  {isConfirming ? (
-                    <div className="flex items-center gap-1">
-                      <Button type="button" variant="danger" size="sm" disabled={busy} onClick={() => void handleDeleteApiKey(a.identifier)}>
-                        Revoke
-                      </Button>
-                      <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmDeleteKeyId(null)}>
-                        Cancel
-                      </Button>
+          {data?.errors?.sshKeys && (
+            <p className="mt-3 text-xs text-rose-300">{data.errors.sshKeys}</p>
+          )}
+
+          {sshKeys.length === 0 ? (
+            <div className="mt-4 rounded-xl border border-[#23283b] bg-[#090b12]/90 px-4 py-6 text-center text-xs text-slate-400">
+              No SSH Keys exist for this account.
+            </div>
+          ) : (
+            <ul className="mt-3 divide-y divide-[#1f2436] overflow-hidden rounded-xl border border-[#23283b] bg-[#090b12]/90">
+              {sshKeys.map((k) => {
+                const a = k.attributes;
+                const isConfirming = confirmDeleteSsh === a.fingerprint;
+                return (
+                  <li key={a.fingerprint} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs">
+                    <div className="min-w-0">
+                      <p className="font-medium text-white">{a.name}</p>
+                      <p className="truncate font-mono text-slate-400">SHA256:{a.fingerprint}</p>
                     </div>
-                  ) : (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      disabled={busy}
-                      onClick={() => setConfirmDeleteKeyId(a.identifier)}
-                      aria-label={`Revoke API key ${a.description}`}
-                    >
-                      <Trash2 className="h-3.5 w-3.5 text-rose-400" aria-hidden="true" />
-                    </Button>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </Panel>
+                    {isConfirming ? (
+                      <div className="flex items-center gap-1">
+                        <Button type="button" variant="danger" size="sm" disabled={busy} onClick={() => void handleDeleteSshKey(a.fingerprint)}>
+                          Remove
+                        </Button>
+                        <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmDeleteSsh(null)}>
+                          Cancel
+                        </Button>
+                      </div>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => setConfirmDeleteSsh(a.fingerprint)}
+                        aria-label={`Remove SSH key ${a.name}`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5 text-rose-400" aria-hidden="true" />
+                      </Button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Panel>
+      </div>
 
-      {/* SFTP SSH Keys */}
+      {/* Account Activity Log */}
       <Panel>
         <div className="flex items-center justify-between gap-2 border-b border-[#23283b] pb-3">
           <div className="flex items-center gap-2">
-            <Terminal className="h-4 w-4 text-orange-300" aria-hidden="true" />
-            <h2 className="text-sm font-semibold text-white">SFTP SSH Public Keys</h2>
+            <Activity className="h-4 w-4 text-orange-300" aria-hidden="true" />
+            <h2 className="text-sm font-semibold text-white">Account Activity Log</h2>
           </div>
-          <span className="font-mono text-xs text-slate-400 tabular-nums">{sshKeys.length} keys</span>
+          <span className="font-mono text-xs text-slate-400 tabular-nums">{accountActivity.length} events</span>
         </div>
 
-        <form onSubmit={handleAddSshKey} className="mt-3 space-y-2">
-          <div className="grid gap-2 sm:grid-cols-[220px_1fr_auto]">
-            <input
-              required
-              aria-label="SSH key name"
-              value={sshKeyName}
-              onChange={(e) => setSshKeyName(e.target.value)}
-              placeholder="Key name (e.g. MacBook Pro)"
-              className="h-9 rounded-lg border border-[#272d40] bg-[#07090f] px-3 text-sm text-white placeholder:text-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
-            />
-            <input
-              required
-              aria-label="SSH public key"
-              value={sshPublicKey}
-              onChange={(e) => setSshPublicKey(e.target.value)}
-              placeholder="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5..."
-              className="h-9 rounded-lg border border-[#272d40] bg-[#07090f] px-3 font-mono text-xs text-white placeholder:text-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
-            />
-            <Button type="submit" variant="teal" size="sm" className="h-9 px-4" disabled={busy}>
-              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Add SSH Key</span>
-            </Button>
-          </div>
-        </form>
-
-        {sshKeys.length === 0 ? (
-          <p className="mt-3 text-xs text-slate-500">No SSH public keys stored on this account.</p>
-        ) : (
-          <ul className="mt-3 divide-y divide-[#1f2436] overflow-hidden rounded-xl border border-[#23283b] bg-[#090b12]/90">
-            {sshKeys.map((k) => {
-              const a = k.attributes;
-              const isConfirming = confirmDeleteSsh === a.fingerprint;
-              return (
-                <li key={a.fingerprint} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs">
-                  <div className="min-w-0">
-                    <p className="font-medium text-white">{a.name}</p>
-                    <p className="truncate font-mono text-slate-400">SHA256:{a.fingerprint}</p>
-                  </div>
-                  {isConfirming ? (
-                    <div className="flex items-center gap-1">
-                      <Button type="button" variant="danger" size="sm" disabled={busy} onClick={() => void handleDeleteSshKey(a.fingerprint)}>
-                        Remove
-                      </Button>
-                      <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmDeleteSsh(null)}>
-                        Cancel
-                      </Button>
-                    </div>
-                  ) : (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      disabled={busy}
-                      onClick={() => setConfirmDeleteSsh(a.fingerprint)}
-                      aria-label={`Remove SSH key ${a.name}`}
-                    >
-                      <Trash2 className="h-3.5 w-3.5 text-rose-400" aria-hidden="true" />
-                    </Button>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
+        {data?.errors?.accountActivity && (
+          <p className="mt-3 text-xs text-rose-300">{data.errors.accountActivity}</p>
         )}
-      </Panel>
 
-      {/* Account Activity */}
-      <Panel>
-        <div className="flex items-center gap-2 border-b border-[#23283b] pb-3">
-          <Activity className="h-4 w-4 text-orange-300" aria-hidden="true" />
-          <h2 className="text-sm font-semibold text-white">Panel Account Audit Log</h2>
-        </div>
         {accountActivity.length === 0 ? (
           <p className="mt-3 text-xs text-slate-500">No recent account security events recorded.</p>
         ) : (
           <ul className="mt-3 divide-y divide-[#1f2436] overflow-hidden rounded-xl border border-[#23283b] bg-[#090b12]/90">
-            {accountActivity.slice(0, 15).map((item, idx) => (
-              <li key={`${item.attributes.event}-${item.attributes.timestamp}-${idx}`} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-xs">
-                <span className="font-mono text-slate-200">{item.attributes.event}</span>
-                <div className="flex items-center gap-3 text-slate-400 tabular-nums">
-                  {item.attributes.ip && <span className="font-mono">{item.attributes.ip}</span>}
-                  <span>{new Date(item.attributes.timestamp).toLocaleString()}</span>
-                </div>
-              </li>
-            ))}
+            {accountActivity.slice(0, 25).map((item, idx) => {
+              const a = item.attributes;
+              const parsed = formatAccountEvent(a.event, a.properties);
+              const actor = a.relationships?.actor?.attributes?.username || profile?.username;
+              return (
+                <li
+                  key={`${a.event}-${a.timestamp}-${idx}`}
+                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {actor && <span className="font-semibold text-white">{actor}</span>}
+                      <Badge tone={parsed.tone}>{a.event}</Badge>
+                    </div>
+                    <p className="mt-1 text-slate-300">{parsed.label}</p>
+                    {parsed.detail && <p className="font-mono text-[11px] text-slate-500">{parsed.detail}</p>}
+                  </div>
+                  <div className="text-right text-slate-400 tabular-nums">
+                    {a.ip && <p className="font-mono">{a.ip}</p>}
+                    <p>{new Date(a.timestamp).toLocaleString()}</p>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         )}
       </Panel>

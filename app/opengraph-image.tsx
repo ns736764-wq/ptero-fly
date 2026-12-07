@@ -60,12 +60,12 @@ export default function OpenGraphImage() {
           </div>
           <div style={{ fontSize: "24px", lineHeight: 1.45, color: "#cbd5e1" }}>
             Live WebSocket console, real-time telemetry, files with chmod &amp; URL pull, Modrinth / Hangar / CurseForge
-            plugins, automated schedule backups with % rings, MySQL databases, and account SSH/2FA keys.
+            plugins, automated schedule backups with % rings, MySQL databases, 2FA, and SSH keys.
           </div>
         </div>
 
         <div style={{ display: "flex", gap: "14px" }}>
-          {["WebSocket Console", "Plugins (3 Sources)", "Scheduled Backups %", "Account & SSH Keys"].map(
+          {["WebSocket Console", "Plugins (3 Sources)", "Scheduled Backups %", "2FA & SSH Keys"].map(
             (chip) => (
               <div
                 key={chip}

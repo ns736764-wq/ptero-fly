@@ -34,6 +34,21 @@ function safePluginDownloadUrl(raw: unknown): string {
 
 class InvalidPath extends Error {}
 
+function isMethodOrRouteError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err || "");
+  return /404|405|MethodNotAllowed|NotFoundHttpException|could not be found/i.test(msg);
+}
+
+function readablePanelError(err: unknown, fallback: string): string {
+  const raw = err instanceof Error ? err.message : fallback;
+  try {
+    const parsed = JSON.parse(raw) as { errors?: Array<{ detail?: string }> };
+    const detail = parsed?.errors?.[0]?.detail;
+    if (detail) return detail;
+  } catch {}
+  return raw || fallback;
+}
+
 function validName(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0 && value !== "." && value !== ".." &&
     !value.includes("/") && !value.includes("\\") && !value.includes("\0");
@@ -319,17 +334,22 @@ export async function GET(
     }
 
     if (view === "account") {
-      const [profileRes, sshRes, apiRes, activityRes] = await Promise.allSettled([
+      const [profileRes, sshRes, activityRes] = await Promise.allSettled([
         clientAccountApiRequest(server, "GET", "/account"),
         clientAccountApiRequest(server, "GET", "/account/ssh-keys"),
-        clientAccountApiRequest(server, "GET", "/account/api-keys"),
-        clientAccountApiRequest(server, "GET", "/account/activity?per_page=30"),
+        clientAccountApiRequest(server, "GET", "/account/activity?include=actor&per_page=30").catch(() =>
+          clientAccountApiRequest(server, "GET", "/account/activity?per_page=30")
+        ),
       ]);
       return NextResponse.json({
         account: profileRes.status === "fulfilled" ? profileRes.value?.attributes || null : null,
         sshKeys: sshRes.status === "fulfilled" ? sshRes.value?.data || [] : null,
-        apiKeys: apiRes.status === "fulfilled" ? apiRes.value?.data || [] : null,
         accountActivity: activityRes.status === "fulfilled" ? activityRes.value?.data || [] : null,
+        errors: {
+          ...(profileRes.status === "rejected" ? { account: readablePanelError(profileRes.reason, "Account endpoint failed") } : {}),
+          ...(sshRes.status === "rejected" ? { sshKeys: readablePanelError(sshRes.reason, "SSH keys unavailable") } : {}),
+          ...(activityRes.status === "rejected" ? { accountActivity: readablePanelError(activityRes.reason, "Account activity unavailable") } : {}),
+        },
       });
     }
 
@@ -349,8 +369,9 @@ export async function GET(
 
     return NextResponse.json({ error: "Unknown view" }, { status: 400 });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Request failed";
-    return NextResponse.json({ error: message }, { status: err instanceof InvalidPath ? 400 : message === "Access denied" ? 403 : 500 });
+    const rawMsg = err instanceof Error ? err.message : "Request failed";
+    const status = err instanceof InvalidPath ? 400 : rawMsg === "Access denied" ? 403 : 500;
+    return NextResponse.json({ error: readablePanelError(err, "Request failed") }, { status });
   }
 }
 
@@ -409,8 +430,6 @@ export async function POST(
       updatePassword: "users.manage",
       enableTwoFactor: "users.manage",
       disableTwoFactor: "users.manage",
-      createApiKey: "users.manage",
-      deleteApiKey: "users.manage",
       addSshKey: "users.manage",
       deleteSshKey: "users.manage",
     };
@@ -864,35 +883,21 @@ export async function POST(
         if (!password) {
           return NextResponse.json({ error: "Current password is required to disable 2FA" }, { status: 400 });
         }
-        await clientAccountApiRequest(server, "POST", "/account/two-factor/disable", { password });
-        return NextResponse.json({ ok: true });
-      }
-      case "createApiKey": {
-        const description = String(body.description || "").trim().slice(0, 120);
-        if (!description) {
-          return NextResponse.json({ error: "API key description is required" }, { status: 400 });
+        try {
+          await clientAccountApiRequest(server, "POST", "/account/two-factor/disable", { password });
+        } catch (err) {
+          if (!isMethodOrRouteError(err)) throw err;
+          await clientAccountApiRequest(server, "DELETE", "/account/two-factor", { password });
         }
-        const allowedIps = Array.isArray(body.allowed_ips)
-          ? body.allowed_ips.map((ip) => String(ip).trim()).filter(Boolean).slice(0, 32)
-          : [];
-        const data = await clientAccountApiRequest(server, "POST", "/account/api-keys", {
-          description,
-          allowed_ips: allowedIps,
-        });
-        return NextResponse.json({ ok: true, apiKey: data });
-      }
-      case "deleteApiKey": {
-        const identifier = String(body.identifier || "").trim();
-        if (!/^[a-zA-Z0-9_-]{4,64}$/.test(identifier)) {
-          return NextResponse.json({ error: "Invalid API key identifier" }, { status: 400 });
-        }
-        await clientAccountApiRequest(server, "DELETE", `/account/api-keys/${identifier}`);
         return NextResponse.json({ ok: true });
       }
       case "addSshKey": {
         const name = String(body.name || "").trim().slice(0, 80);
         const publicKey = String(body.public_key || "").trim();
-        if (!name || !/^(ssh-(ed25519|rsa|dss)|ecdsa-sha2-nistp\d+)\s+[A-Za-z0-9+/=]+/.test(publicKey)) {
+        if (
+          !name ||
+          !/^(?:sk-)?(?:ssh-(?:ed25519|rsa|dss)|ecdsa-sha2-nistp\d+)(?:@openssh\.com)?\s+[A-Za-z0-9+/=]+/.test(publicKey)
+        ) {
           return NextResponse.json({ error: "Valid SSH key name and public key required" }, { status: 400 });
         }
         const data = await clientAccountApiRequest(server, "POST", "/account/ssh-keys", {
@@ -906,14 +911,20 @@ export async function POST(
         if (!/^[A-Za-z0-9:+/=_-]{6,128}$/.test(fingerprint)) {
           return NextResponse.json({ error: "Invalid SSH key fingerprint" }, { status: 400 });
         }
-        await clientAccountApiRequest(server, "POST", "/account/ssh-keys/remove", { fingerprint });
+        try {
+          await clientAccountApiRequest(server, "POST", "/account/ssh-keys/remove", { fingerprint });
+        } catch (err) {
+          if (!isMethodOrRouteError(err)) throw err;
+          await clientAccountApiRequest(server, "DELETE", `/account/ssh-keys/${encodeURIComponent(fingerprint)}`);
+        }
         return NextResponse.json({ ok: true });
       }
       default:
         return NextResponse.json({ error: "Unsupported operation" }, { status: 400 });
     }
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Operation failed";
-    return NextResponse.json({ error: message }, { status: err instanceof InvalidPath ? 400 : message === "Access denied" ? 403 : 500 });
+    const rawMsg = err instanceof Error ? err.message : "Operation failed";
+    const status = err instanceof InvalidPath ? 400 : rawMsg === "Access denied" ? 403 : 500;
+    return NextResponse.json({ error: readablePanelError(err, "Operation failed") }, { status });
   }
 }

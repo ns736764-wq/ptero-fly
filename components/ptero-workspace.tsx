@@ -137,7 +137,7 @@ const navLabels: Record<NavTabId, string> = {
   network: "Network",
   startup: "Startup",
   settings: "Settings",
-  account: "Account & Keys",
+  account: "Account & SSH",
   activity: "Audit Log",
   add: "Add Server",
 };
@@ -338,8 +338,8 @@ export function PteroWorkspace({
             setAccountData({
               account: d.account ?? null,
               sshKeys: d.sshKeys ?? null,
-              apiKeys: d.apiKeys ?? null,
               accountActivity: d.accountActivity ?? null,
+              errors: d.errors,
             });
           }
         });
@@ -1537,8 +1537,8 @@ export function PteroWorkspace({
                     setAccountData({
                       account: d.account ?? null,
                       sshKeys: d.sshKeys ?? null,
-                      apiKeys: d.apiKeys ?? null,
                       accountActivity: d.accountActivity ?? null,
+                      errors: d.errors,
                     });
                   }
                 });

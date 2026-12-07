@@ -1530,8 +1530,8 @@ export function AccountPreviewTab() {
               <KeyRound className="h-4 w-4" aria-hidden="true" />
             </span>
             <div>
-              <h1 className="text-lg font-semibold text-white">Panel Account &amp; Security</h1>
-              <p className="text-xs text-slate-400">Manage Pterodactyl email, password, 2FA TOTP, Client API keys, and SFTP SSH keys</p>
+              <h1 className="text-lg font-semibold text-white">Account, 2FA &amp; SSH Keys</h1>
+              <p className="text-xs text-slate-400">Manage Pterodactyl email, password, 2FA TOTP, SFTP SSH keys, and account activity</p>
             </div>
           </div>
           <Badge tone="green">2FA Enabled</Badge>
@@ -1539,15 +1539,15 @@ export function AccountPreviewTab() {
 
         <div className="mt-4 grid gap-4 md:grid-cols-2">
           <div className="rounded-xl border border-[#23283b] bg-[#090b12]/90 p-4 text-xs space-y-2">
-            <p className="font-semibold text-white">Client API Keys</p>
-            <div className="rounded-lg border border-[#1f2436] bg-[#07090f] px-3 py-2 font-mono text-slate-300">
-              CI Deploy Token · ptlc_8k2f... · Any IP
-            </div>
-          </div>
-          <div className="rounded-xl border border-[#23283b] bg-[#090b12]/90 p-4 text-xs space-y-2">
             <p className="font-semibold text-white">SFTP SSH Public Keys</p>
             <div className="rounded-lg border border-[#1f2436] bg-[#07090f] px-3 py-2 font-mono text-slate-300">
               MacBook Pro · SHA256:xK9n2P...
+            </div>
+          </div>
+          <div className="rounded-xl border border-[#23283b] bg-[#090b12]/90 p-4 text-xs space-y-2">
+            <p className="font-semibold text-white">Account Activity Log</p>
+            <div className="rounded-lg border border-[#1f2436] bg-[#07090f] px-3 py-2 font-mono text-slate-300">
+              auth:success · Logged in · 172.69.178.55
             </div>
           </div>
         </div>
