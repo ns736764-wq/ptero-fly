@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
@@ -36,6 +37,164 @@ function formatDownloads(n: number) {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
   return String(n);
+}
+
+type SelectOption = { value: string; label: string; tag?: string };
+type SelectGroup = { label?: string; options: SelectOption[] };
+
+function ThemedSelect({
+  value,
+  onChange,
+  placeholder,
+  ariaLabel,
+  groups,
+  allowCustom = false,
+  className = "",
+}: {
+  value: string;
+  onChange: (next: string) => void;
+  placeholder: string;
+  ariaLabel: string;
+  groups: SelectGroup[];
+  allowCustom?: boolean;
+  className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [customInput, setCustomInput] = useState("");
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    function handleOutside(e: MouseEvent) {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    }
+    function handleEsc(e: KeyboardEvent) {
+      if (e.key === "Escape") setOpen(false);
+    }
+    document.addEventListener("mousedown", handleOutside);
+    window.addEventListener("keydown", handleEsc);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      window.removeEventListener("keydown", handleEsc);
+    };
+  }, [open]);
+
+  const selectedLabel = useMemo(() => {
+    if (!value) return placeholder;
+    for (const g of groups) {
+      const found = g.options.find((o) => o.value === value);
+      if (found) return found.label;
+    }
+    return value;
+  }, [groups, placeholder, value]);
+
+  function applyCustom() {
+    const trimmed = customInput.trim();
+    if (!trimmed) return;
+    onChange(trimmed);
+    setCustomInput("");
+    setOpen(false);
+  }
+
+  return (
+    <div ref={containerRef} className={`relative ${className}`}>
+      <button
+        type="button"
+        aria-label={ariaLabel}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        className={`flex h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 text-xs transition-colors ${
+          open
+            ? "border-teal-500/70 bg-[#0b0e17] text-white ring-2 ring-teal-500/20"
+            : "border-[#272d40] bg-[#07090f] text-white hover:border-[#37405c]"
+        }`}
+      >
+        <span className="truncate font-medium">{selectedLabel}</span>
+        <ChevronDown
+          className={`h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform ${open ? "rotate-180 text-teal-300" : ""}`}
+          aria-hidden="true"
+        />
+      </button>
+
+      {open && (
+        <div
+          role="listbox"
+          aria-label={ariaLabel}
+          className="absolute left-0 right-0 z-40 mt-1.5 overflow-hidden rounded-xl border border-[#2a3147] bg-[#0b0e17]/98 shadow-2xl shadow-black/80 backdrop-blur-md md:min-w-52"
+        >
+          {allowCustom && (
+            <div className="flex items-center gap-1.5 border-b border-[#1f2436] bg-[#080a11] p-2">
+              <input
+                type="text"
+                value={customInput}
+                onChange={(e) => setCustomInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    applyCustom();
+                  }
+                }}
+                placeholder="Custom (e.g. 1.21.5)"
+                className="h-7 min-w-0 flex-1 rounded-lg border border-[#272d40] bg-[#07090f] px-2 font-mono text-[11px] text-white placeholder:text-slate-500 focus:border-teal-500/70 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={applyCustom}
+                className="h-7 shrink-0 cursor-pointer rounded-lg bg-teal-600 px-2 text-[11px] font-semibold text-white hover:bg-teal-500"
+              >
+                Use
+              </button>
+            </div>
+          )}
+
+          <div className="max-h-64 overflow-y-auto p-1.5">
+            {groups.map((group, gi) => (
+              <div key={group.label || `group-${gi}`} className={gi > 0 ? "mt-1.5 border-t border-[#1c2030] pt-1.5" : ""}>
+                {group.label && (
+                  <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    {group.label}
+                  </div>
+                )}
+                {group.options.map((opt) => {
+                  const active = opt.value === value;
+                  return (
+                    <button
+                      key={`${group.label || "root"}-${opt.value || "all"}`}
+                      type="button"
+                      role="option"
+                      aria-selected={active}
+                      onClick={() => {
+                        onChange(opt.value);
+                        setOpen(false);
+                      }}
+                      className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors ${
+                        active
+                          ? "bg-teal-600/20 font-semibold text-teal-200"
+                          : "text-slate-300 hover:bg-[#141927] hover:text-white"
+                      }`}
+                    >
+                      <span className="truncate">{opt.label}</span>
+                      <span className="flex shrink-0 items-center gap-1.5">
+                        {opt.tag && (
+                          <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
+                            {opt.tag}
+                          </span>
+                        )}
+                        {active && <Check className="h-3.5 w-3.5 text-teal-300" aria-hidden="true" />}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function PluginsManager({
@@ -505,54 +664,63 @@ export function PluginsManager({
             />
           </div>
 
-          <select
+          <ThemedSelect
             value={loader}
-            onChange={(e) => {
-              const next = e.target.value;
+            onChange={(next) => {
               setLoader(next);
               void runSearch(source, query, next, gameVersion);
             }}
-            aria-label="Plugin loader"
-            className="h-10 cursor-pointer rounded-xl border border-[#272d40] bg-[#07090f] px-3 text-xs text-white md:col-span-2"
-          >
-            <option value="">All Loaders</option>
-            <option value="paper">Paper</option>
-            <option value="spigot">Spigot</option>
-            <option value="bukkit">Bukkit</option>
-            <option value="purpur">Purpur</option>
-            <option value="folia">Folia</option>
-            <option value="velocity">Velocity</option>
-            <option value="bungeecord">BungeeCord</option>
-          </select>
+            placeholder="All Loaders"
+            ariaLabel="Plugin loader"
+            className="md:col-span-2"
+            groups={[
+              {
+                options: [
+                  { value: "", label: "All Loaders" },
+                  { value: "paper", label: "Paper" },
+                  { value: "spigot", label: "Spigot" },
+                  { value: "bukkit", label: "Bukkit" },
+                  { value: "purpur", label: "Purpur" },
+                  { value: "folia", label: "Folia" },
+                  { value: "velocity", label: "Velocity" },
+                  { value: "bungeecord", label: "BungeeCord" },
+                ],
+              },
+            ]}
+          />
 
-          <select
+          <ThemedSelect
             value={gameVersion}
-            onChange={(e) => {
-              const next = e.target.value;
+            onChange={(next) => {
               setGameVersion(next);
               void runSearch(source, query, loader, next);
             }}
-            aria-label="Minecraft version"
-            className="h-10 cursor-pointer rounded-xl border border-[#272d40] bg-[#07090f] px-3 text-xs text-white md:col-span-2"
-          >
-            <option value="">Any MC Version</option>
-            <optgroup label="Latest Releases">
-              {mcVersions.releases.map((ver) => (
-                <option key={ver} value={ver}>
-                  {ver}
-                </option>
-              ))}
-            </optgroup>
-            {mcVersions.betas.length > 0 && (
-              <optgroup label="Latest Betas / Snapshots">
-                {mcVersions.betas.map((ver) => (
-                  <option key={ver} value={ver}>
-                    {ver} (Beta)
-                  </option>
-                ))}
-              </optgroup>
-            )}
-          </select>
+            placeholder="Any MC Version"
+            ariaLabel="Minecraft version"
+            allowCustom
+            className="md:col-span-2"
+            groups={[
+              {
+                options: [{ value: "", label: "Any MC Version" }],
+              },
+              {
+                label: "Latest Releases",
+                options: mcVersions.releases.map((ver) => ({ value: ver, label: ver })),
+              },
+              ...(mcVersions.betas.length > 0
+                ? [
+                    {
+                      label: "Latest Betas / Snapshots",
+                      options: mcVersions.betas.map((ver) => ({
+                        value: ver,
+                        label: ver,
+                        tag: "Beta",
+                      })),
+                    },
+                  ]
+                : []),
+            ]}
+          />
 
           <Button type="submit" variant="teal" className="h-10 md:col-span-2" disabled={searching}>
             {searching ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Search className="h-4 w-4" aria-hidden="true" />}
