@@ -146,6 +146,31 @@ export async function GET(request: Request) {
   const action = url.searchParams.get("action") || "search";
 
   try {
+    if (action === "game_versions") {
+      const res = await fetch("https://api.modrinth.com/v2/tag/game_version", {
+        headers: { "User-Agent": "Ptero-fly/1.0 (https://ptero-fly.vercel.app)" },
+        signal: AbortSignal.timeout(8000),
+        next: { revalidate: 120 },
+      });
+      if (!res.ok) {
+        return NextResponse.json({ error: "Failed to load Minecraft versions" }, { status: 502 });
+      }
+      const raw = (await res.json()) as Array<{
+        version: string;
+        version_type: string;
+        date: string;
+      }>;
+      const releases = raw
+        .filter((v) => v.version_type === "release")
+        .slice(0, 25)
+        .map((v) => v.version);
+      const betas = raw
+        .filter((v) => v.version_type === "snapshot" || v.version_type === "beta")
+        .slice(0, 18)
+        .map((v) => v.version);
+      return NextResponse.json({ releases, betas });
+    }
+
     if (action === "details") {
       const projectId = String(url.searchParams.get("projectId") || "").trim();
       if (!projectId) {

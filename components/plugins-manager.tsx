@@ -59,6 +59,10 @@ export function PluginsManager({
   const [query, setQuery] = useState("");
   const [loader, setLoader] = useState("paper");
   const [gameVersion, setGameVersion] = useState("");
+  const [mcVersions, setMcVersions] = useState<{ releases: string[]; betas: string[] }>({
+    releases: ["1.21.4", "1.21.1", "1.21", "1.20.4", "1.20.1", "1.19.4", "1.18.2"],
+    betas: [],
+  });
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const libraryTopRef = useRef<HTMLDivElement>(null);
@@ -96,6 +100,19 @@ export function PluginsManager({
 
   useEffect(() => {
     let cancelled = false;
+
+    void fetch("/api/plugins/catalog?action=game_versions", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { releases?: string[]; betas?: string[] } | null) => {
+        if (cancelled || !data) return;
+        if (Array.isArray(data.releases) && data.releases.length > 0) {
+          setMcVersions({
+            releases: data.releases,
+            betas: Array.isArray(data.betas) ? data.betas : [],
+          });
+        }
+      })
+      .catch(() => {});
 
     void fetch("/api/plugins/catalog?action=search&source=modrinth&loader=paper&page=1", { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : null))
@@ -519,13 +536,22 @@ export function PluginsManager({
             className="h-10 cursor-pointer rounded-xl border border-[#272d40] bg-[#07090f] px-3 text-xs text-white md:col-span-2"
           >
             <option value="">Any MC Version</option>
-            <option value="1.21.4">1.21.4</option>
-            <option value="1.21.1">1.21.1</option>
-            <option value="1.21">1.21</option>
-            <option value="1.20.4">1.20.4</option>
-            <option value="1.20.1">1.20.1</option>
-            <option value="1.19.4">1.19.4</option>
-            <option value="1.18.2">1.18.2</option>
+            <optgroup label="Latest Releases">
+              {mcVersions.releases.map((ver) => (
+                <option key={ver} value={ver}>
+                  {ver}
+                </option>
+              ))}
+            </optgroup>
+            {mcVersions.betas.length > 0 && (
+              <optgroup label="Latest Betas / Snapshots">
+                {mcVersions.betas.map((ver) => (
+                  <option key={ver} value={ver}>
+                    {ver} (Beta)
+                  </option>
+                ))}
+              </optgroup>
+            )}
           </select>
 
           <Button type="submit" variant="teal" className="h-10 md:col-span-2" disabled={searching}>
