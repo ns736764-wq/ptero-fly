@@ -82,7 +82,7 @@ export function InteractiveFilesTab({
   onPost: PanelPostFn;
 }) {
   const [editingFile, setEditingFile] = useState<{ path: string; content: string } | null>(null);
-  const [fileLoading, setFileLoading] = useState(false);
+  const [openingPath, setOpeningPath] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
   const [showNewFolder, setShowNewFolder] = useState(false);
@@ -96,7 +96,7 @@ export function InteractiveFilesTab({
   const parentDir = dir.split("/").slice(0, -1).join("/") || "/";
 
   async function openFile(filePath: string) {
-    setFileLoading(true);
+    setOpeningPath(filePath);
     setFeedback(null);
     try {
       const res = await fetch(
@@ -112,7 +112,7 @@ export function InteractiveFilesTab({
     } catch {
       setFeedback("Failed to load file contents.");
     } finally {
-      setFileLoading(false);
+      setOpeningPath(null);
     }
   }
 
@@ -314,7 +314,7 @@ export function InteractiveFilesTab({
         </form>
       )}
 
-      {(loading || fileLoading) && !items ? (
+      {loading && !items ? (
         <Panel className="flex items-center justify-center gap-2 py-10 text-sm text-slate-400">
           <Loader2 className="h-4 w-4 animate-spin text-teal-300" aria-hidden="true" />
           <span>Loading directory…</span>
@@ -330,49 +330,86 @@ export function InteractiveFilesTab({
           {items.map(({ attributes: a }, index) => {
             const nextPath = dir.replace(/\/$/, "") + "/" + a.name;
             const size = formatFileSize(a.size ?? a.bytes);
-            const isJar = a.is_file && /\.jar$/i.test(a.name);
-            const isEditable =
-              a.is_file && /\.(yml|yaml|json|properties|toml|txt|log|cfg|conf|sh|sk|md|env)$/i.test(a.name);
+            const isFolder = !a.is_file;
+            const isJar = Boolean(a.is_file && /\.jar$/i.test(a.name));
+            const isEditable = Boolean(
+              a.is_file &&
+                /\.(yml|yaml|json|properties|toml|txt|log|cfg|conf|sh|sk|md|env|ini|xml|csv)$/i.test(a.name)
+            );
+            const isOpening = openingPath === nextPath;
+            const clickable = isFolder || isEditable;
 
             return (
               <div
                 key={`${a.name}-${index}`}
-                className="flex items-center justify-between gap-3 rounded-xl border border-[#23283b] bg-[#0e111a]/90 px-4 py-2.5 text-sm backdrop-blur-md transition-colors hover:border-[#323a54] hover:bg-[#131724]"
+                role={clickable ? "button" : undefined}
+                tabIndex={clickable ? 0 : undefined}
+                onClick={
+                  isFolder
+                    ? () => onNavigate(nextPath)
+                    : isEditable
+                      ? () => void openFile(nextPath)
+                      : undefined
+                }
+                onKeyDown={
+                  clickable
+                    ? (e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          if (isFolder) onNavigate(nextPath);
+                          else if (isEditable) void openFile(nextPath);
+                        }
+                      }
+                    : undefined
+                }
+                className={`flex items-center justify-between gap-3 rounded-xl border border-[#23283b] bg-[#0e111a]/90 px-4 py-2.5 text-sm backdrop-blur-md transition-colors ${
+                  clickable
+                    ? "cursor-pointer hover:border-teal-500/45 hover:bg-[#131724]"
+                    : "hover:border-[#323a54] hover:bg-[#131724]"
+                }`}
               >
                 <div className="flex min-w-0 items-center gap-3">
-                  {!a.is_file ? (
+                  {isFolder ? (
                     <Folder className="h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
                   ) : isJar ? (
                     <Package className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
                   ) : isEditable ? (
-                    <FileCode2 className="h-4 w-4 shrink-0 text-violet-400" aria-hidden="true" />
+                    isOpening ? (
+                      <Loader2 className="h-4 w-4 shrink-0 animate-spin text-teal-300" aria-hidden="true" />
+                    ) : (
+                      <FileCode2 className="h-4 w-4 shrink-0 text-violet-400" aria-hidden="true" />
+                    )
                   ) : (
                     <FileText className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
                   )}
 
-                  {!a.is_file ? (
-                    <button
-                      type="button"
-                      onClick={() => onNavigate(nextPath)}
-                      className="cursor-pointer truncate font-medium text-slate-100 hover:text-teal-300"
-                    >
-                      {a.name}
-                    </button>
-                  ) : isEditable ? (
+                  <span
+                    className={`truncate ${
+                      isFolder
+                        ? "font-medium text-slate-100"
+                        : isEditable
+                          ? "font-mono text-xs text-slate-100 sm:text-sm"
+                          : "font-mono text-xs text-slate-300 sm:text-sm"
+                    }`}
+                  >
+                    {a.name}
+                  </span>
+                </div>
+
+                <div
+                  className="flex shrink-0 items-center gap-2 text-xs text-slate-400 tabular-nums"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  {a.is_file && size && <span className="hidden font-mono sm:inline">{size}</span>}
+                  {isEditable && (
                     <button
                       type="button"
                       onClick={() => void openFile(nextPath)}
-                      className="cursor-pointer truncate font-mono text-xs text-slate-100 hover:text-teal-300 sm:text-sm"
+                      className="cursor-pointer rounded-md border border-[#272d40] bg-[#131722] px-2 py-1 text-[11px] font-medium text-teal-300 hover:border-teal-500/50 hover:text-teal-200"
                     >
-                      {a.name}
+                      {isOpening ? "Opening…" : "Edit"}
                     </button>
-                  ) : (
-                    <span className="truncate font-mono text-xs text-slate-300 sm:text-sm">{a.name}</span>
                   )}
-                </div>
-
-                <div className="flex shrink-0 items-center gap-3 text-xs text-slate-400 tabular-nums">
-                  {a.is_file && size && <span className="hidden font-mono sm:inline">{size}</span>}
                   {canEdit && (
                     <div className="flex items-center gap-1">
                       <button

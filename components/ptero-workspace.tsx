@@ -1076,18 +1076,16 @@ export function PteroWorkspace({
                 setDir(nextDir);
                 setFiles(null);
                 void fetchTabView("files", `&dir=${encodeURIComponent(nextDir)}`).then((d) => {
-                  if (d?.items) {
-                    setFiles(d.items);
-                    if (nextDir === "/") saveSnapshot({ files: d.items });
-                  }
+                  const nextItems = Array.isArray(d?.items) ? d.items : [];
+                  setFiles(nextItems);
+                  if (nextDir === "/" && nextItems.length > 0) saveSnapshot({ files: nextItems });
                 });
               }}
               onRefresh={() => {
                 void fetchTabView("files", `&dir=${encodeURIComponent(dir)}`).then((d) => {
-                  if (d?.items) {
-                    setFiles(d.items);
-                    if (dir === "/") saveSnapshot({ files: d.items });
-                  }
+                  const nextItems = Array.isArray(d?.items) ? d.items : [];
+                  setFiles(nextItems);
+                  if (dir === "/" && nextItems.length > 0) saveSnapshot({ files: nextItems });
                 });
               }}
               onPost={postPanelOp}
