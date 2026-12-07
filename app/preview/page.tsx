@@ -224,7 +224,7 @@ export default async function PreviewPage({
         </Link>
       }
     >
-      <div className="mb-4 rounded-xl border border-teal-500/30 bg-teal-500/10 px-4 py-2.5 text-xs text-teal-200">
+      <div className="mb-4 rounded-xl border border-orange-500/30 bg-orange-500/10 px-4 py-2.5 text-xs text-orange-200">
         <strong>UI Preview Mode:</strong> Showing sample Minecraft server data so you can explore every panel screen. Actions are disabled until you sign in with a connected server.
       </div>
 

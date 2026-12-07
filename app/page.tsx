@@ -68,7 +68,7 @@ export default async function Home({
         <header className="sticky top-0 z-20 border-b border-[#1f2436] bg-[#07080d]/85 backdrop-blur-md">
           <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
             <Link href="/" className="inline-flex items-center gap-2.5">
-              <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-teal-500/40 bg-teal-500/15 text-teal-300">
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-orange-500/40 bg-orange-500/15 text-orange-300">
                 <Gamepad2 className="h-4 w-4" aria-hidden="true" />
               </span>
               <span className="text-sm font-bold tracking-wide text-white">PTERO-FLY</span>
@@ -76,9 +76,9 @@ export default async function Home({
 
             <Link
               href="/preview"
-              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-[#272d40] bg-[#131722]/90 px-3 text-xs font-medium text-slate-200 transition-colors hover:border-teal-500/45 hover:text-white"
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-[#272d40] bg-[#131722]/90 px-3 text-xs font-medium text-slate-200 transition-colors hover:border-orange-500/45 hover:text-white"
             >
-              <Eye className="h-3.5 w-3.5 text-teal-300" aria-hidden="true" />
+              <Eye className="h-3.5 w-3.5 text-orange-300" aria-hidden="true" />
               <span>Preview Panel UI</span>
             </Link>
           </div>
@@ -108,9 +108,9 @@ export default async function Home({
         topRightExtra={
           <Link
             href="/preview"
-            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-[#272d40] bg-[#131722]/90 px-3 text-xs font-medium text-slate-200 transition-colors hover:border-teal-500/45 hover:text-white"
+            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-[#272d40] bg-[#131722]/90 px-3 text-xs font-medium text-slate-200 transition-colors hover:border-orange-500/45 hover:text-white"
           >
-            <Eye className="h-3.5 w-3.5 text-teal-300" aria-hidden="true" />
+            <Eye className="h-3.5 w-3.5 text-orange-300" aria-hidden="true" />
             <span>Preview Panel</span>
           </Link>
         }
@@ -178,7 +178,7 @@ function NoticeBanner({
 function EntryView({ configured, unavailable }: { configured: boolean; unavailable: boolean }) {
   const highlights = [
     {
-      icon: <Terminal className="h-4 w-4 text-teal-400" aria-hidden="true" />,
+      icon: <Terminal className="h-4 w-4 text-orange-400" aria-hidden="true" />,
       title: "Live WebSocket Console & Power",
       desc: "Instant terminal streaming, command dispatch, and power controls.",
     },
@@ -196,7 +196,7 @@ function EntryView({ configured, unavailable }: { configured: boolean; unavailab
 
   return (
     <div className="mx-auto my-4 grid max-w-4xl grid-cols-1 overflow-hidden rounded-3xl border border-[#23283b] bg-[#0e111a]/90 shadow-2xl shadow-black/50 backdrop-blur-md lg:my-10 lg:grid-cols-12">
-      <div className="flex flex-col justify-between border-b border-[#23283b] bg-gradient-to-br from-teal-950/35 via-[#0e111a] to-violet-950/25 p-7 lg:col-span-6 lg:border-b-0 lg:border-r lg:p-9">
+      <div className="flex flex-col justify-between border-b border-[#23283b] bg-gradient-to-br from-orange-950/35 via-[#0e111a] to-violet-950/25 p-7 lg:col-span-6 lg:border-b-0 lg:border-r lg:p-9">
         <div>
           <Badge tone="teal">
             <Lock className="h-3 w-3" aria-hidden="true" />
@@ -252,7 +252,7 @@ function EntryView({ configured, unavailable }: { configured: boolean; unavailab
                   autoComplete="username"
                   required
                   placeholder="player@example.com"
-                  className="mt-1.5 h-10 w-full rounded-xl border border-[#272d40] bg-[#07080d] px-3.5 text-sm text-white placeholder:text-slate-500 focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-500/25"
+                  className="mt-1.5 h-10 w-full rounded-xl border border-[#272d40] bg-[#07080d] px-3.5 text-sm text-white placeholder:text-slate-500 focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-500/25"
                 />
               </label>
 
@@ -264,7 +264,7 @@ function EntryView({ configured, unavailable }: { configured: boolean; unavailab
                   autoComplete="current-password"
                   required
                   placeholder="••••••••••••"
-                  className="mt-1.5 h-10 w-full rounded-xl border border-[#272d40] bg-[#07080d] px-3.5 text-sm text-white placeholder:text-slate-500 focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-500/25"
+                  className="mt-1.5 h-10 w-full rounded-xl border border-[#272d40] bg-[#07080d] px-3.5 text-sm text-white placeholder:text-slate-500 focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-500/25"
                 />
               </label>
 
@@ -276,7 +276,7 @@ function EntryView({ configured, unavailable }: { configured: boolean; unavailab
             <div className="mt-5 border-t border-[#23283b] pt-4 text-center">
               <Link
                 href="/preview"
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-teal-300 hover:text-teal-200"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-orange-300 hover:text-orange-200"
               >
                 <Eye className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Want to explore the layout first? Open UI Preview</span>

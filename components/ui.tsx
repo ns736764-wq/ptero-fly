@@ -21,7 +21,7 @@ export function Button({
   const styles: Record<ButtonVariant, string> = {
     default: "border border-[#272d40] bg-[#131722]/90 text-slate-200 hover:border-slate-500/70 hover:bg-[#1a2030] hover:text-white",
     primary: "border border-violet-500/45 bg-violet-600 text-white shadow-sm shadow-violet-950/50 hover:bg-violet-500",
-    teal: "border border-teal-500/45 bg-teal-600 text-white shadow-sm shadow-teal-950/50 hover:bg-teal-500",
+    teal: "border border-[#c26327]/55 bg-[#b4531a] text-white shadow-sm shadow-orange-950/40 hover:bg-[#c86224]",
     emerald: "border border-emerald-500/40 bg-emerald-500 text-slate-950 font-semibold hover:bg-emerald-400",
     amber: "border border-amber-500/40 bg-amber-500 text-slate-950 font-semibold hover:bg-amber-400",
     danger: "border border-rose-500/40 bg-rose-500 text-white font-semibold hover:bg-rose-400",
@@ -30,7 +30,7 @@ export function Button({
 
   return (
     <button
-      className={`inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#07080d] disabled:cursor-not-allowed disabled:opacity-40 ${sizes[size]} ${styles[variant]} ${className}`}
+      className={`inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400/70 focus-visible:ring-offset-2 focus-visible:ring-offset-[#07080d] disabled:cursor-not-allowed disabled:opacity-40 ${sizes[size]} ${styles[variant]} ${className}`}
       {...props}
     >
       {children}
@@ -52,7 +52,7 @@ export function Badge({
   const styles: Record<BadgeTone, string> = {
     neutral: "border-[#2a3044] bg-[#161b28]/90 text-slate-300",
     purple: "border-violet-500/35 bg-violet-500/15 text-violet-200",
-    teal: "border-teal-500/35 bg-teal-500/15 text-teal-200",
+    teal: "border-orange-500/30 bg-orange-500/12 text-orange-200",
     green: "border-emerald-500/35 bg-emerald-500/15 text-emerald-300",
     amber: "border-amber-500/35 bg-amber-500/15 text-amber-300",
     red: "border-rose-500/35 bg-rose-500/15 text-rose-300",

@@ -108,13 +108,13 @@ function ThemedSelect({
         onClick={() => setOpen((o) => !o)}
         className={`flex h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 text-xs transition-colors ${
           open
-            ? "border-teal-500/70 bg-[#0b0e17] text-white ring-2 ring-teal-500/20"
+            ? "border-orange-500/70 bg-[#0b0e17] text-white ring-2 ring-orange-500/20"
             : "border-[#272d40] bg-[#07090f] text-white hover:border-[#37405c]"
         }`}
       >
         <span className="truncate font-medium">{selectedLabel}</span>
         <ChevronDown
-          className={`h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform ${open ? "rotate-180 text-teal-300" : ""}`}
+          className={`h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform ${open ? "rotate-180 text-orange-300" : ""}`}
           aria-hidden="true"
         />
       </button>
@@ -138,12 +138,12 @@ function ThemedSelect({
                   }
                 }}
                 placeholder="Custom (e.g. 1.21.5)"
-                className="h-7 min-w-0 flex-1 rounded-lg border border-[#272d40] bg-[#07090f] px-2 font-mono text-[11px] text-white placeholder:text-slate-500 focus:border-teal-500/70 focus:outline-none"
+                className="h-7 min-w-0 flex-1 rounded-lg border border-[#272d40] bg-[#07090f] px-2 font-mono text-[11px] text-white placeholder:text-slate-500 focus:border-orange-500/70 focus:outline-none"
               />
               <button
                 type="button"
                 onClick={applyCustom}
-                className="h-7 shrink-0 cursor-pointer rounded-lg bg-teal-600 px-2 text-[11px] font-semibold text-white hover:bg-teal-500"
+                className="h-7 shrink-0 cursor-pointer rounded-lg bg-orange-700 px-2 text-[11px] font-semibold text-white hover:bg-orange-600"
               >
                 Use
               </button>
@@ -172,7 +172,7 @@ function ThemedSelect({
                       }}
                       className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors ${
                         active
-                          ? "bg-teal-600/20 font-semibold text-teal-200"
+                          ? "bg-orange-600/15 font-semibold text-orange-200"
                           : "text-slate-300 hover:bg-[#141927] hover:text-white"
                       }`}
                     >
@@ -183,7 +183,7 @@ function ThemedSelect({
                             {opt.tag}
                           </span>
                         )}
-                        {active && <Check className="h-3.5 w-3.5 text-teal-300" aria-hidden="true" />}
+                        {active && <Check className="h-3.5 w-3.5 text-orange-300" aria-hidden="true" />}
                       </span>
                     </button>
                   );
@@ -512,7 +512,7 @@ export function PluginsManager({
           type="button"
           onClick={() => setInstalledOpen((v) => !v)}
           aria-expanded={installedOpen}
-          className="flex w-full cursor-pointer items-center justify-between gap-4 px-5 py-4 text-left transition-colors hover:bg-white/[0.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400"
+          className="flex w-full cursor-pointer items-center justify-between gap-4 px-5 py-4 text-left transition-colors hover:bg-white/[0.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
         >
           <div className="flex min-w-0 items-center gap-3.5">
             <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-emerald-500/35 bg-emerald-500/15 text-emerald-300">
@@ -532,7 +532,7 @@ export function PluginsManager({
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2 text-xs font-medium text-teal-300">
+          <div className="flex shrink-0 items-center gap-2 text-xs font-medium text-orange-300">
             <span className="hidden sm:inline">{installedOpen ? "Hide list" : "View installed"}</span>
             {installedOpen ? (
               <ChevronUp className="h-5 w-5" aria-hidden="true" />
@@ -636,7 +636,7 @@ export function PluginsManager({
                     void runSearch(src, query, loader, gameVersion);
                   }}
                   className={`cursor-pointer rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-                    active ? "bg-teal-600 text-white" : "text-slate-300 hover:text-white"
+                    active ? "bg-orange-700 text-white" : "text-slate-300 hover:text-white"
                   }`}
                 >
                   {SOURCE_LABELS[src]}
@@ -773,7 +773,7 @@ export function PluginsManager({
 
         {/* Version Picker Drawer */}
         {versionPicker && (
-          <div className="rounded-2xl border border-teal-500/40 bg-[#080b13] p-4">
+          <div className="rounded-2xl border border-orange-500/40 bg-[#080b13] p-4">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1f2436] pb-3">
               <div>
                 <h2 className="text-sm font-semibold text-white">Select Version — {versionPicker.plugin.title}</h2>
@@ -786,7 +786,7 @@ export function PluginsManager({
 
             {versionPicker.loading ? (
               <div className="flex items-center justify-center gap-2 py-6 text-xs text-slate-400">
-                <Loader2 className="h-4 w-4 animate-spin text-teal-300" aria-hidden="true" />
+                <Loader2 className="h-4 w-4 animate-spin text-orange-300" aria-hidden="true" />
                 <span>Fetching compatible versions…</span>
               </div>
             ) : versionPicker.versions.length === 0 ? (
@@ -835,7 +835,7 @@ export function PluginsManager({
         {/* Plugin Results Grid */}
         {searching ? (
           <div className="flex items-center justify-center gap-2 py-12 text-sm text-slate-400">
-            <Loader2 className="h-5 w-5 animate-spin text-teal-300" aria-hidden="true" />
+            <Loader2 className="h-5 w-5 animate-spin text-orange-300" aria-hidden="true" />
             <span>Searching {SOURCE_LABELS[source]}…</span>
           </div>
         ) : (
@@ -859,7 +859,7 @@ export function PluginsManager({
                       void openPluginModal(plugin);
                     }
                   }}
-                  className="flex cursor-pointer flex-col justify-between gap-3 rounded-2xl border border-[#23283b] bg-[#090b12]/90 p-4 text-left transition-colors hover:border-teal-500/50 focus:outline-none focus:ring-2 focus:ring-teal-500/40"
+                  className="flex cursor-pointer flex-col justify-between gap-3 rounded-2xl border border-[#23283b] bg-[#090b12]/90 p-4 text-left transition-colors hover:border-orange-500/50 focus:outline-none focus:ring-2 focus:ring-orange-500/40"
                 >
                   <div className="flex items-start gap-3.5">
                     {plugin.iconUrl ? (
@@ -871,7 +871,7 @@ export function PluginsManager({
                         className="h-11 w-11 shrink-0 rounded-xl border border-[#272d40] bg-[#131722] object-cover"
                       />
                     ) : (
-                      <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#272d40] bg-[#131722] text-teal-300">
+                      <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#272d40] bg-[#131722] text-orange-300">
                         <Package className="h-5 w-5" aria-hidden="true" />
                       </span>
                     )}
@@ -973,7 +973,7 @@ export function PluginsManager({
                       aria-current={active ? "page" : undefined}
                       className={`h-8 min-w-8 cursor-pointer rounded-lg border px-2.5 font-mono text-xs font-semibold transition-colors ${
                         active
-                          ? "border-teal-500 bg-teal-600 text-white"
+                          ? "border-orange-500 bg-orange-700 text-white"
                           : "border-[#272d40] bg-[#131722] text-slate-300 hover:border-[#37405c] hover:text-white"
                       }`}
                     >
@@ -1024,7 +1024,7 @@ export function PluginsManager({
                     className="h-13 w-13 shrink-0 rounded-xl border border-[#272d40] bg-[#131722] object-cover"
                   />
                 ) : (
-                  <span className="inline-flex h-13 w-13 shrink-0 items-center justify-center rounded-xl border border-[#272d40] bg-[#131722] text-teal-300">
+                  <span className="inline-flex h-13 w-13 shrink-0 items-center justify-center rounded-xl border border-[#272d40] bg-[#131722] text-orange-300">
                     <Package className="h-6 w-6" aria-hidden="true" />
                   </span>
                 )}
@@ -1112,7 +1112,7 @@ export function PluginsManager({
                     href={pluginModal.plugin.pageUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1 rounded-lg border border-[#272d40] bg-[#131722] px-2.5 py-1 text-[11px] font-medium text-teal-300 hover:border-teal-500/50 hover:text-teal-200"
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#272d40] bg-[#131722] px-2.5 py-1 text-[11px] font-medium text-orange-300 hover:border-orange-500/50 hover:text-orange-200"
                   >
                     <span>{SOURCE_LABELS[pluginModal.plugin.source]} Page</span>
                     <ExternalLink className="h-3 w-3" aria-hidden="true" />
@@ -1139,7 +1139,7 @@ export function PluginsManager({
                   <div className="space-y-2 text-slate-300">
                     <p>{pluginModal.plugin.description}</p>
                     <div className="flex items-center gap-2 pt-1 text-slate-400">
-                      <Loader2 className="h-3.5 w-3.5 animate-spin text-teal-300" aria-hidden="true" />
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-orange-300" aria-hidden="true" />
                       <span>Loading full plugin details…</span>
                     </div>
                   </div>
@@ -1157,7 +1157,7 @@ export function PluginsManager({
                 </h3>
                 {pluginModal.loading ? (
                   <div className="flex items-center gap-2 py-3 text-slate-400">
-                    <Loader2 className="h-4 w-4 animate-spin text-teal-300" aria-hidden="true" />
+                    <Loader2 className="h-4 w-4 animate-spin text-orange-300" aria-hidden="true" />
                     <span>Loading versions…</span>
                   </div>
                 ) : pluginModal.versions.length === 0 ? (

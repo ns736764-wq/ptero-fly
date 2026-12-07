@@ -104,7 +104,7 @@ function SideStatTile({
         <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800/90" aria-hidden="true">
           <div
             className={`h-full rounded-full transition-all duration-300 ${
-              clamped > 85 ? "bg-rose-500" : clamped > 65 ? "bg-amber-400" : "bg-teal-400"
+              clamped > 85 ? "bg-rose-500" : clamped > 65 ? "bg-amber-400" : "bg-orange-400"
             }`}
             style={{ width: `${clamped}%` }}
           />
@@ -279,7 +279,7 @@ export function TerminalConsole({
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div className="flex flex-wrap items-center gap-3">
             <div className="inline-flex items-center gap-2 rounded-xl border border-[#272d40] bg-[#0a0d14] px-3 py-2">
-              <Fingerprint className="h-4 w-4 text-teal-400" aria-hidden="true" />
+              <Fingerprint className="h-4 w-4 text-orange-400" aria-hidden="true" />
               <div>
                 <span className="block text-[10px] uppercase tracking-wider text-slate-400">Server ID</span>
                 <span className="font-mono text-xs font-semibold text-white">{identifier}</span>
@@ -333,7 +333,7 @@ export function TerminalConsole({
                   onClick={() => void fetchLive()}
                   aria-label="Sync server telemetry now"
                 >
-                  <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "motion-safe:animate-spin text-teal-300" : ""}`} aria-hidden="true" />
+                  <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "motion-safe:animate-spin text-orange-300" : ""}`} aria-hidden="true" />
                   <span>{syncing ? "Syncing" : "Sync"}</span>
                 </Button>
               </div>
@@ -363,7 +363,7 @@ export function TerminalConsole({
               href={providerUrl}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-teal-300 hover:text-teal-200"
+              className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-orange-300 hover:text-orange-200"
             >
               <span>Live WebSocket Stream</span>
               <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
@@ -383,7 +383,7 @@ export function TerminalConsole({
                   key={`${i}-${line.slice(0, 12)}`}
                   className={
                     isPrompt
-                      ? "text-teal-300"
+                      ? "text-orange-300"
                       : isWarn
                       ? "text-amber-300"
                       : isInfo
@@ -406,7 +406,7 @@ export function TerminalConsole({
                     key={cmd}
                     type="button"
                     onClick={() => setCommandInput(cmd)}
-                    className="cursor-pointer rounded-md border border-[#23283b] bg-[#121623] px-2 py-0.5 font-mono text-[11px] text-slate-300 transition-colors hover:border-teal-500/45 hover:text-white"
+                    className="cursor-pointer rounded-md border border-[#23283b] bg-[#121623] px-2 py-0.5 font-mono text-[11px] text-slate-300 transition-colors hover:border-orange-500/45 hover:text-white"
                   >
                     {cmd}
                   </button>
@@ -420,8 +420,8 @@ export function TerminalConsole({
               >
                 <input type="hidden" name="id" value={serverId} />
                 <input type="hidden" name="returnTab" value="terminal" />
-                <div className="flex flex-1 items-center rounded-xl border border-[#272d40] bg-[#06080d] px-3 focus-within:border-teal-500 focus-within:ring-2 focus-within:ring-teal-500/25">
-                  <span className="mr-2 font-mono text-sm font-semibold text-teal-400" aria-hidden="true">
+                <div className="flex flex-1 items-center rounded-xl border border-[#272d40] bg-[#06080d] px-3 focus-within:border-orange-500 focus-within:ring-2 focus-within:ring-orange-500/25">
+                  <span className="mr-2 font-mono text-sm font-semibold text-orange-400" aria-hidden="true">
                     &raquo;
                   </span>
                   <input
@@ -451,7 +451,7 @@ export function TerminalConsole({
         {/* Right Telemetry Stack */}
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:col-span-3 xl:grid-cols-1">
           <SideStatTile
-            icon={<Globe className="h-4 w-4 text-teal-300" aria-hidden="true" />}
+            icon={<Globe className="h-4 w-4 text-orange-300" aria-hidden="true" />}
             label="Address"
             value={address || "Unavailable"}
             action={address ? <CopyButton value={address} label="server join address" compact /> : null}
@@ -462,7 +462,7 @@ export function TerminalConsole({
             value={uptimeLabel}
           />
           <SideStatTile
-            icon={<Cpu className="h-4 w-4 text-teal-300" aria-hidden="true" />}
+            icon={<Cpu className="h-4 w-4 text-orange-300" aria-hidden="true" />}
             label="CPU Load"
             value={cpuValue}
             subvalue={cpuLimitLabel}

@@ -87,7 +87,7 @@ export function PanelShell({
       {/* Left Sidebar (Desktop) */}
       <aside className="hidden w-60 shrink-0 flex-col border-r border-[#1f2436] bg-[#06070b]/95 backdrop-blur-md lg:flex">
         <div className="flex h-14 items-center gap-2.5 border-b border-[#1f2436] px-4">
-          <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-teal-500/40 bg-teal-500/15 text-teal-300">
+          <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-orange-500/40 bg-orange-500/15 text-orange-300">
             <Gamepad2 className="h-4 w-4" aria-hidden="true" />
           </span>
           <div className="min-w-0">
@@ -106,25 +106,25 @@ export function PanelShell({
                 key={item.id}
                 href={item.href}
                 aria-current={active ? "page" : undefined}
-                className={`group relative flex h-10 cursor-pointer items-center gap-3 rounded-xl border px-3.5 text-sm font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 ${
+                className={`group relative flex h-10 cursor-pointer items-center gap-3 rounded-xl border px-3.5 text-sm font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 ${
                   active
-                    ? "border-teal-400/50 bg-gradient-to-r from-teal-600/90 to-teal-500/75 text-white shadow-md shadow-teal-950/50"
-                    : "border-transparent text-slate-300 hover:-translate-y-0.5 hover:border-teal-500/35 hover:bg-[#121624]/95 hover:text-white hover:shadow-lg hover:shadow-black/50"
+                    ? "border-orange-400/50 bg-gradient-to-r from-orange-700/85 to-orange-600/65 text-white shadow-md shadow-orange-950/50"
+                    : "border-transparent text-slate-300 hover:-translate-y-0.5 hover:border-orange-500/35 hover:bg-[#121624]/95 hover:text-white hover:shadow-lg hover:shadow-black/50"
                 }`}
               >
                 <span
                   aria-hidden="true"
-                  className={`pointer-events-none absolute bottom-2 left-0 top-2 w-[3px] rounded-full bg-teal-400 shadow-[0_0_10px_rgba(45,212,191,0.9)] transition-all duration-150 ${
+                  className={`pointer-events-none absolute bottom-2 left-0 top-2 w-[3px] rounded-full bg-orange-400 shadow-[0_0_10px_rgba(234,122,52,0.75)] transition-all duration-150 ${
                     active ? "scale-y-100 opacity-100" : "scale-y-50 opacity-0 group-hover:scale-y-100 group-hover:opacity-100"
                   }`}
                 />
                 <span
                   aria-hidden="true"
-                  className={`pointer-events-none absolute bottom-2 right-0 top-2 w-[3px] rounded-full bg-teal-400 shadow-[0_0_10px_rgba(45,212,191,0.9)] transition-all duration-150 ${
+                  className={`pointer-events-none absolute bottom-2 right-0 top-2 w-[3px] rounded-full bg-orange-400 shadow-[0_0_10px_rgba(234,122,52,0.75)] transition-all duration-150 ${
                     active ? "scale-y-100 opacity-100" : "scale-y-50 opacity-0 group-hover:scale-y-100 group-hover:opacity-100"
                   }`}
                 />
-                <span className={active ? "text-white" : "text-slate-400 transition-colors group-hover:text-teal-300"}>
+                <span className={active ? "text-white" : "text-slate-400 transition-colors group-hover:text-orange-300"}>
                   {iconMap[item.id]}
                 </span>
                 <span>{item.label}</span>
@@ -164,7 +164,7 @@ export function PanelShell({
         {/* Top Utility Bar */}
         <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-[#1f2436] bg-[#07080d]/85 px-4 backdrop-blur-md sm:px-6">
           <div className="flex min-w-0 items-center gap-2.5">
-            <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-teal-500/40 bg-teal-500/15 text-teal-300 lg:hidden">
+            <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-orange-500/40 bg-orange-500/15 text-orange-300 lg:hidden">
               <Gamepad2 className="h-4 w-4" aria-hidden="true" />
             </span>
             <span className="text-xs font-bold uppercase tracking-wider text-slate-300 lg:hidden">{brandTitle}</span>
@@ -189,7 +189,7 @@ export function PanelShell({
                 href={providerUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-[#272d40] bg-[#131722]/90 px-2.5 text-xs font-medium text-slate-200 transition-colors hover:border-teal-500/45 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400"
+                className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-[#272d40] bg-[#131722]/90 px-2.5 text-xs font-medium text-slate-200 transition-colors hover:border-orange-500/45 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
               >
                 <span className="hidden sm:inline">Provider Panel</span>
                 <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
@@ -219,7 +219,7 @@ export function PanelShell({
                 aria-current={active ? "page" : undefined}
                 className={`inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors ${
                   active
-                    ? "bg-teal-600 text-white"
+                    ? "bg-orange-700 text-white"
                     : "border border-[#23283b] bg-[#111520] text-slate-300 hover:text-white"
                 }`}
               >

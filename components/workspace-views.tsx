@@ -232,7 +232,7 @@ export function AddServerPanel({
       <Panel className="lg:col-span-8">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#23283b] pb-4">
           <div className="flex items-center gap-3">
-            <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-teal-500/40 bg-teal-500/15 text-teal-300">
+            <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-orange-500/40 bg-orange-500/15 text-orange-300">
               <PlusCircle className="h-5 w-5" aria-hidden="true" />
             </span>
             <div>
@@ -251,13 +251,13 @@ export function AddServerPanel({
       <div className="space-y-4 lg:col-span-4">
         <Panel>
           <div className="flex items-center gap-2 border-b border-[#23283b] pb-3">
-            <KeyRound className="h-4 w-4 text-teal-300" aria-hidden="true" />
+            <KeyRound className="h-4 w-4 text-orange-300" aria-hidden="true" />
             <h2 className="text-sm font-semibold text-white">How to get your API Key</h2>
           </div>
           <ol className="mt-3 space-y-2.5 text-xs leading-relaxed text-slate-300">
             <li>
               <strong className="text-white">1. Open your panel:</strong> Log into your Pterodactyl host (for example{" "}
-              <code className="font-mono text-teal-300">https://panel.heavycore.in</code>).
+              <code className="font-mono text-orange-300">https://panel.heavycore.in</code>).
             </li>
             <li>
               <strong className="text-white">2. API Credentials:</strong> Click your Account icon in the top-right and open{" "}
@@ -265,7 +265,7 @@ export function AddServerPanel({
             </li>
             <li>
               <strong className="text-white">3. Create Key:</strong> Give it a description (e.g. <em>Ptero-fly</em>), leave Allowed IPs blank, click <em>Create</em>, and paste the{" "}
-              <code className="font-mono text-teal-300">ptlc_...</code> key here.
+              <code className="font-mono text-orange-300">ptlc_...</code> key here.
             </li>
           </ol>
         </Panel>
@@ -348,7 +348,7 @@ export function SystemStatusPanel({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-teal-500/35 bg-teal-500/15 text-teal-300">
+          <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-orange-500/35 bg-orange-500/15 text-orange-300">
             <ServerCog className="h-5 w-5" aria-hidden="true" />
           </span>
           <div>
@@ -418,7 +418,7 @@ export function SystemStatusPanel({
             {diskUsed} / {diskLimit}
           </p>
           <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
-            <div className="h-full rounded-full bg-teal-400" style={{ width: `${diskPct ?? 0}%` }} />
+            <div className="h-full rounded-full bg-orange-400" style={{ width: `${diskPct ?? 0}%` }} />
           </div>
         </div>
       </div>
@@ -437,7 +437,7 @@ export function SystemStatusPanel({
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <Panel>
           <div className="flex items-center gap-2 border-b border-[#23283b] pb-3">
-            <Cpu className="h-4 w-4 text-teal-300" aria-hidden="true" />
+            <Cpu className="h-4 w-4 text-orange-300" aria-hidden="true" />
             <h3 className="text-sm font-semibold text-white">Compute &amp; Space Bars</h3>
           </div>
 
@@ -448,7 +448,7 @@ export function SystemStatusPanel({
                 <span className="font-mono text-white tabular-nums">{cpuUsed} / {cpuLimit}</span>
               </div>
               <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-800">
-                <div className="h-full rounded-full bg-teal-400" style={{ width: `${cpuPct ?? 0}%` }} />
+                <div className="h-full rounded-full bg-orange-400" style={{ width: `${cpuPct ?? 0}%` }} />
               </div>
             </div>
 
@@ -570,7 +570,7 @@ export function SystemStatusPanel({
             </div>
             <div className="flex flex-col gap-1 py-2.5">
               <dt className="text-slate-400">Docker Runtime</dt>
-              <dd className="break-all font-mono text-[11px] text-teal-200">{startup?.meta?.docker_image || "Managed by Pterodactyl egg"}</dd>
+              <dd className="break-all font-mono text-[11px] text-orange-200">{startup?.meta?.docker_image || "Managed by Pterodactyl egg"}</dd>
             </div>
             <div className="flex flex-col gap-1 py-2.5">
               <dt className="text-slate-400">Startup Command</dt>
@@ -606,7 +606,7 @@ export function HomeServersView({
           {addHref && (
             <Link
               href={addHref}
-              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-teal-500/45 bg-teal-600 px-3.5 text-xs font-medium text-white shadow-sm shadow-teal-950/50 hover:bg-teal-500"
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-orange-500/45 bg-orange-700 px-3.5 text-xs font-medium text-white shadow-sm shadow-orange-950/50 hover:bg-orange-600"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Add Server</span>
@@ -631,12 +631,12 @@ export function HomeServersView({
             <Link
               key={row.id}
               href={row.href}
-              className="group relative flex flex-col justify-between gap-4 overflow-hidden rounded-2xl border border-[#23283b] bg-[#0e111a]/90 p-4 pl-5 shadow-lg shadow-black/25 backdrop-blur-md transition-colors duration-150 hover:border-teal-500/45 hover:bg-[#131724] md:flex-row md:items-center"
+              className="group relative flex flex-col justify-between gap-4 overflow-hidden rounded-2xl border border-[#23283b] bg-[#0e111a]/90 p-4 pl-5 shadow-lg shadow-black/25 backdrop-blur-md transition-colors duration-150 hover:border-orange-500/45 hover:bg-[#131724] md:flex-row md:items-center"
             >
               <span className={`absolute bottom-0 left-0 top-0 w-1 ${stripe}`} aria-hidden="true" />
 
               <div className="flex min-w-0 items-center gap-3.5">
-                <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#272d40] bg-[#141926] text-teal-300 group-hover:border-teal-500/40">
+                <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#272d40] bg-[#141926] text-orange-300 group-hover:border-orange-500/40">
                   <ServerIcon className="h-5 w-5" aria-hidden="true" />
                 </span>
                 <div className="min-w-0">
@@ -713,7 +713,7 @@ export function FilesTab({
             return (
               <span key={target} className="inline-flex items-center gap-1">
                 <ChevronRight className="h-3.5 w-3.5 text-slate-600" aria-hidden="true" />
-                <Link href={url("files", target)} className="cursor-pointer rounded-md px-1.5 py-0.5 hover:bg-white/[0.05] hover:text-teal-300">
+                <Link href={url("files", target)} className="cursor-pointer rounded-md px-1.5 py-0.5 hover:bg-white/[0.05] hover:text-orange-300">
                   {seg}
                 </Link>
               </span>
@@ -733,7 +733,7 @@ export function FilesTab({
           )}
           <Link
             href={url("plugins")}
-            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-[#272d40] bg-[#131722] px-3 text-xs font-medium text-slate-200 hover:border-teal-500/45"
+            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-[#272d40] bg-[#131722] px-3 text-xs font-medium text-slate-200 hover:border-orange-500/45"
           >
             <Package className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
             <span>Plugins</span>
@@ -742,7 +742,7 @@ export function FilesTab({
             href={`${providerUrl}/files`}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-teal-500/40 bg-teal-600/20 px-3 text-xs font-medium text-teal-200 hover:bg-teal-600/35"
+            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-orange-500/40 bg-orange-600/15 px-3 text-xs font-medium text-orange-200 hover:bg-orange-600/25"
           >
             <span>Open File Manager</span>
             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
@@ -782,7 +782,7 @@ export function FilesTab({
                   )}
 
                   {!a.is_file ? (
-                    <Link href={url("files", nextPath)} className="cursor-pointer truncate font-medium text-slate-100 hover:text-teal-300">
+                    <Link href={url("files", nextPath)} className="cursor-pointer truncate font-medium text-slate-100 hover:text-orange-300">
                       {a.name}
                     </Link>
                   ) : (
@@ -876,9 +876,9 @@ export function SchedulesTab({
           href={`${providerUrl}/schedules`}
           target="_blank"
           rel="noreferrer"
-          className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-[#272d40] bg-[#131722] px-4 text-xs font-medium text-slate-200 hover:border-teal-500/45"
+          className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-[#272d40] bg-[#131722] px-4 text-xs font-medium text-slate-200 hover:border-orange-500/45"
         >
-          <CalendarClock className="h-3.5 w-3.5 text-teal-300" aria-hidden="true" />
+          <CalendarClock className="h-3.5 w-3.5 text-orange-300" aria-hidden="true" />
           <span>Manage in Provider</span>
           <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
         </a>
@@ -902,7 +902,7 @@ export function SchedulesTab({
               className="flex flex-col justify-between gap-4 rounded-2xl border border-[#23283b] bg-[#0e111a]/90 p-4 backdrop-blur-md lg:flex-row lg:items-center"
             >
               <div className="flex items-center gap-3">
-                <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#272d40] bg-[#141926] text-teal-300">
+                <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#272d40] bg-[#141926] text-orange-300">
                   <CalendarClock className="h-4 w-4" aria-hidden="true" />
                 </span>
                 <div>
@@ -951,7 +951,7 @@ export function BackupsTab({
     <Panel>
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#23283b] pb-4">
         <div className="flex items-center gap-2.5">
-          <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-teal-500/30 bg-teal-500/15 text-teal-300">
+          <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-orange-500/30 bg-orange-500/15 text-orange-300">
             <Archive className="h-4 w-4" aria-hidden="true" />
           </span>
           <div>
@@ -997,7 +997,7 @@ export function BackupsTab({
             return (
               <li key={`${a.name}-${index}`} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
                 <div className="flex min-w-0 items-center gap-3">
-                  <Archive className="h-4 w-4 shrink-0 text-teal-300" aria-hidden="true" />
+                  <Archive className="h-4 w-4 shrink-0 text-orange-300" aria-hidden="true" />
                   <div className="min-w-0">
                     <p className="truncate font-medium text-slate-100">{a.name}</p>
                     {a.completed_at && (
@@ -1040,7 +1040,7 @@ export function NetworkTab({
           href={`${providerUrl}/network`}
           target="_blank"
           rel="noreferrer"
-          className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-teal-500/40 bg-teal-600/20 px-4 text-xs font-medium text-teal-200 hover:bg-teal-600/35"
+          className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-orange-500/40 bg-orange-600/15 px-4 text-xs font-medium text-orange-200 hover:bg-orange-600/25"
         >
           <span>Manage Allocations</span>
           <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1058,7 +1058,7 @@ export function NetworkTab({
                 className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#23283b] bg-[#0e111a]/90 p-4 backdrop-blur-md"
               >
                 <div className="flex flex-wrap items-center gap-5">
-                  <Network className="h-5 w-5 text-teal-300" aria-hidden="true" />
+                  <Network className="h-5 w-5 text-orange-300" aria-hidden="true" />
                   <div>
                     <p className="font-mono text-sm font-semibold text-white">{host}</p>
                     <p className="text-[10px] uppercase tracking-wider text-slate-500">Hostname</p>
@@ -1115,7 +1115,7 @@ export function StartupTab({
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <Panel className="lg:col-span-2">
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-300">
-            <Terminal className="h-4 w-4 text-teal-300" aria-hidden="true" />
+            <Terminal className="h-4 w-4 text-orange-300" aria-hidden="true" />
             <span>Startup Command</span>
           </div>
           <div className="mt-3 rounded-xl border border-[#23283b] bg-[#07090f] p-4 font-mono text-xs leading-relaxed text-emerald-300">
@@ -1186,7 +1186,7 @@ export function SettingsTab({
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
       <Panel>
         <div className="flex items-center gap-2 border-b border-[#23283b] pb-3">
-          <Settings className="h-4 w-4 text-teal-300" aria-hidden="true" />
+          <Settings className="h-4 w-4 text-orange-300" aria-hidden="true" />
           <h2 className="text-base font-semibold text-white">SFTP Details</h2>
         </div>
 
@@ -1253,7 +1253,7 @@ export function SettingsTab({
             href={`${providerUrl}/settings`}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-teal-500/40 bg-teal-600/20 px-4 text-xs font-medium text-teal-200 hover:bg-teal-600/35"
+            className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-orange-500/40 bg-orange-600/15 px-4 text-xs font-medium text-orange-200 hover:bg-orange-600/25"
           >
             <span>Open Provider Settings</span>
             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1300,7 +1300,7 @@ export function ActivityTab({ items }: { items?: ActivityItem[] | null }) {
               className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#23283b] bg-[#0e111a]/90 px-4 py-3 text-sm backdrop-blur-md"
             >
               <div className="flex items-center gap-3">
-                <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-teal-500/35 bg-teal-500/15 text-teal-300">
+                <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-orange-500/35 bg-orange-500/15 text-orange-300">
                   <Activity className="h-4 w-4" aria-hidden="true" />
                 </span>
                 <div>
@@ -1325,7 +1325,7 @@ export function UsersTab({ serverId, isPreview = false }: { serverId: string; is
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
       <Panel className="lg:col-span-3">
         <div className="flex items-center gap-2.5 border-b border-[#23283b] pb-4">
-          <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-teal-500/30 bg-teal-500/15 text-teal-300">
+          <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-orange-500/30 bg-orange-500/15 text-orange-300">
             <Users className="h-4 w-4" aria-hidden="true" />
           </span>
           <div>
@@ -1344,7 +1344,7 @@ export function UsersTab({ serverId, isPreview = false }: { serverId: string; is
               required
               disabled={isPreview}
               placeholder="00000000-0000-0000-0000-000000000000"
-              className="mt-1.5 h-10 w-full rounded-lg border border-[#272d40] bg-[#07090f] px-3 font-mono text-sm text-white placeholder:text-slate-500 focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-500/25 disabled:opacity-50"
+              className="mt-1.5 h-10 w-full rounded-lg border border-[#272d40] bg-[#07090f] px-3 font-mono text-sm text-white placeholder:text-slate-500 focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-500/25 disabled:opacity-50"
             />
           </label>
 
@@ -1354,7 +1354,7 @@ export function UsersTab({ serverId, isPreview = false }: { serverId: string; is
               name="role"
               defaultValue="viewer"
               disabled={isPreview}
-              className="mt-1.5 h-10 w-full cursor-pointer rounded-lg border border-[#272d40] bg-[#07090f] px-3 text-sm text-white focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-500/25 disabled:opacity-50"
+              className="mt-1.5 h-10 w-full cursor-pointer rounded-lg border border-[#272d40] bg-[#07090f] px-3 text-sm text-white focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-500/25 disabled:opacity-50"
             >
               <option value="viewer">Viewer — Read-only telemetry, files, plugins &amp; backups</option>
               <option value="operator">Operator — Start/restart, backups &amp; console commands</option>

@@ -180,7 +180,7 @@ export function TelemetryCharts({
       <ChartFrame
         title="CPU Load"
         valueLabel={currentCpu}
-        accent="#14b8a6"
+        accent="#d97736"
         gradientId="cpuGrad"
         dataKey="cpu"
         unit="%"
@@ -190,7 +190,7 @@ export function TelemetryCharts({
       <ChartFrame
         title="Memory"
         valueLabel={currentMemoryLabel}
-        accent="#8b5cf6"
+        accent="#c27849"
         gradientId="memGrad"
         dataKey="memoryMiB"
         unit=" MiB"

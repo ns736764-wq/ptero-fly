@@ -184,7 +184,7 @@ export function InteractiveFilesTab({
       <Panel>
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#23283b] pb-3">
           <div className="flex items-center gap-2">
-            <FileCode2 className="h-4 w-4 text-teal-300" aria-hidden="true" />
+            <FileCode2 className="h-4 w-4 text-orange-300" aria-hidden="true" />
             <span className="font-mono text-sm font-semibold text-white">{editingFile.path}</span>
           </div>
           <div className="flex items-center gap-2">
@@ -200,13 +200,13 @@ export function InteractiveFilesTab({
             </Button>
           </div>
         </div>
-        {feedback && <p className="mt-3 text-xs text-teal-300">{feedback}</p>}
+        {feedback && <p className="mt-3 text-xs text-orange-300">{feedback}</p>}
         <textarea
           value={editingFile.content}
           onChange={(e) => setEditingFile({ ...editingFile, content: e.target.value })}
           readOnly={!canEdit}
           spellCheck={false}
-          className="mt-3 h-[420px] w-full rounded-xl border border-[#272d40] bg-[#07090f] p-4 font-mono text-xs leading-6 text-slate-100 focus:border-teal-500 focus:outline-none scrollbar"
+          className="mt-3 h-[420px] w-full rounded-xl border border-[#272d40] bg-[#07090f] p-4 font-mono text-xs leading-6 text-slate-100 focus:border-orange-500 focus:outline-none scrollbar"
         />
       </Panel>
     );
@@ -231,7 +231,7 @@ export function InteractiveFilesTab({
                 <button
                   type="button"
                   onClick={() => onNavigate(target)}
-                  className="cursor-pointer rounded-md px-1.5 py-0.5 hover:bg-white/[0.05] hover:text-teal-300"
+                  className="cursor-pointer rounded-md px-1.5 py-0.5 hover:bg-white/[0.05] hover:text-orange-300"
                 >
                   {seg}
                 </button>
@@ -301,7 +301,7 @@ export function InteractiveFilesTab({
       )}
 
       {renameTarget && (
-        <form onSubmit={handleRename} className="flex flex-wrap items-center gap-2 rounded-xl border border-teal-500/35 bg-[#0e111a]/90 p-3">
+        <form onSubmit={handleRename} className="flex flex-wrap items-center gap-2 rounded-xl border border-orange-500/35 bg-[#0e111a]/90 p-3">
           <span className="text-xs text-slate-400">Rename <strong className="text-white">{renameTarget}</strong> to:</span>
           <input
             value={renameValue}
@@ -316,7 +316,7 @@ export function InteractiveFilesTab({
 
       {loading && !items ? (
         <Panel className="flex items-center justify-center gap-2 py-10 text-sm text-slate-400">
-          <Loader2 className="h-4 w-4 animate-spin text-teal-300" aria-hidden="true" />
+          <Loader2 className="h-4 w-4 animate-spin text-orange-300" aria-hidden="true" />
           <span>Loading directory…</span>
         </Panel>
       ) : !items || items.length === 0 ? (
@@ -364,7 +364,7 @@ export function InteractiveFilesTab({
                 }
                 className={`flex items-center justify-between gap-3 rounded-xl border border-[#23283b] bg-[#0e111a]/90 px-4 py-2.5 text-sm backdrop-blur-md transition-colors ${
                   clickable
-                    ? "cursor-pointer hover:border-teal-500/45 hover:bg-[#131724]"
+                    ? "cursor-pointer hover:border-orange-500/45 hover:bg-[#131724]"
                     : "hover:border-[#323a54] hover:bg-[#131724]"
                 }`}
               >
@@ -375,7 +375,7 @@ export function InteractiveFilesTab({
                     <Package className="h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
                   ) : isEditable ? (
                     isOpening ? (
-                      <Loader2 className="h-4 w-4 shrink-0 animate-spin text-teal-300" aria-hidden="true" />
+                      <Loader2 className="h-4 w-4 shrink-0 animate-spin text-orange-300" aria-hidden="true" />
                     ) : (
                       <FileCode2 className="h-4 w-4 shrink-0 text-violet-400" aria-hidden="true" />
                     )
@@ -405,7 +405,7 @@ export function InteractiveFilesTab({
                     <button
                       type="button"
                       onClick={() => void openFile(nextPath)}
-                      className="cursor-pointer rounded-md border border-[#272d40] bg-[#131722] px-2 py-1 text-[11px] font-medium text-teal-300 hover:border-teal-500/50 hover:text-teal-200"
+                      className="cursor-pointer rounded-md border border-[#272d40] bg-[#131722] px-2 py-1 text-[11px] font-medium text-orange-300 hover:border-orange-500/50 hover:text-orange-200"
                     >
                       {isOpening ? "Opening…" : "Edit"}
                     </button>
@@ -503,7 +503,7 @@ export function InteractiveBackupsTab({
     <Panel>
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#23283b] pb-4">
         <div className="flex items-center gap-2.5">
-          <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-teal-500/30 bg-teal-500/15 text-teal-300">
+          <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-orange-500/30 bg-orange-500/15 text-orange-300">
             <Archive className="h-4 w-4" aria-hidden="true" />
           </span>
           <div>
@@ -532,11 +532,11 @@ export function InteractiveBackupsTab({
         </form>
       )}
 
-      {msg && <p className="mt-3 text-xs text-teal-300">{msg}</p>}
+      {msg && <p className="mt-3 text-xs text-orange-300">{msg}</p>}
 
       {loading && !items ? (
         <div className="mt-4 flex items-center justify-center gap-2 py-8 text-sm text-slate-400">
-          <Loader2 className="h-4 w-4 animate-spin text-teal-300" aria-hidden="true" />
+          <Loader2 className="h-4 w-4 animate-spin text-orange-300" aria-hidden="true" />
           <span>Loading backups…</span>
         </div>
       ) : !items || items.length === 0 ? (
@@ -553,7 +553,7 @@ export function InteractiveBackupsTab({
             return (
               <li key={`${a.uuid || a.name}-${index}`} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
                 <div className="flex min-w-0 items-center gap-3">
-                  <Archive className="h-4 w-4 shrink-0 text-teal-300" aria-hidden="true" />
+                  <Archive className="h-4 w-4 shrink-0 text-orange-300" aria-hidden="true" />
                   <div className="min-w-0">
                     <p className="truncate font-medium text-slate-100">{a.name}</p>
                     {a.completed_at && (
@@ -677,7 +677,7 @@ export function InteractiveSchedulesTab({
 
       {loading && !schedules ? (
         <Panel className="flex items-center justify-center gap-2 py-8 text-sm text-slate-400">
-          <Loader2 className="h-4 w-4 animate-spin text-teal-300" aria-hidden="true" />
+          <Loader2 className="h-4 w-4 animate-spin text-orange-300" aria-hidden="true" />
           <span>Loading schedules…</span>
         </Panel>
       ) : !schedules || schedules.length === 0 ? (
@@ -692,7 +692,7 @@ export function InteractiveSchedulesTab({
               className="flex flex-col justify-between gap-4 rounded-2xl border border-[#23283b] bg-[#0e111a]/90 p-4 backdrop-blur-md lg:flex-row lg:items-center"
             >
               <div className="flex items-center gap-3">
-                <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#272d40] bg-[#141926] text-teal-300">
+                <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#272d40] bg-[#141926] text-orange-300">
                   <CalendarClock className="h-4 w-4" aria-hidden="true" />
                 </span>
                 <div>
@@ -800,7 +800,7 @@ export function InteractiveNetworkTab({
 
       {loading && !allocations ? (
         <Panel className="flex items-center justify-center gap-2 py-8 text-sm text-slate-400">
-          <Loader2 className="h-4 w-4 animate-spin text-teal-300" aria-hidden="true" />
+          <Loader2 className="h-4 w-4 animate-spin text-orange-300" aria-hidden="true" />
           <span>Loading network allocations…</span>
         </Panel>
       ) : allocations && allocations.length > 0 ? (
@@ -814,7 +814,7 @@ export function InteractiveNetworkTab({
                 className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#23283b] bg-[#0e111a]/90 p-4 backdrop-blur-md"
               >
                 <div className="flex flex-wrap items-center gap-5">
-                  <Network className="h-5 w-5 text-teal-300" aria-hidden="true" />
+                  <Network className="h-5 w-5 text-orange-300" aria-hidden="true" />
                   <div>
                     <p className="font-mono text-sm font-semibold text-white">{host}</p>
                     <p className="text-[10px] uppercase tracking-wider text-slate-500">Hostname</p>
@@ -908,7 +908,7 @@ export function InteractiveStartupTab({
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <Panel className="lg:col-span-2">
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-300">
-            <Terminal className="h-4 w-4 text-teal-300" aria-hidden="true" />
+            <Terminal className="h-4 w-4 text-orange-300" aria-hidden="true" />
             <span>Startup Command</span>
           </div>
           <div className="mt-3 rounded-xl border border-[#23283b] bg-[#07090f] p-4 font-mono text-xs leading-relaxed text-emerald-300">
@@ -942,7 +942,7 @@ export function InteractiveStartupTab({
 
       {loading && !vars ? (
         <Panel className="flex items-center justify-center gap-2 py-8 text-sm text-slate-400">
-          <Loader2 className="h-4 w-4 animate-spin text-teal-300" aria-hidden="true" />
+          <Loader2 className="h-4 w-4 animate-spin text-orange-300" aria-hidden="true" />
           <span>Loading startup variables…</span>
         </Panel>
       ) : vars && vars.length > 0 ? (
@@ -960,7 +960,7 @@ export function InteractiveStartupTab({
                     value={current}
                     readOnly={!canEdit}
                     onChange={(e) => setDrafts((prev) => ({ ...prev, [v.env_variable]: e.target.value }))}
-                    className="h-9 flex-1 rounded-lg border border-[#272d40] bg-[#07090f] px-3 font-mono text-sm text-white focus:border-teal-500 focus:outline-none"
+                    className="h-9 flex-1 rounded-lg border border-[#272d40] bg-[#07090f] px-3 font-mono text-sm text-white focus:border-orange-500 focus:outline-none"
                   />
                   {canEdit && (
                     <Button
@@ -1071,7 +1071,7 @@ export function InteractiveSettingsTab({
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
       <Panel>
         <div className="flex items-center gap-2 border-b border-[#23283b] pb-3">
-          <Settings className="h-4 w-4 text-teal-300" aria-hidden="true" />
+          <Settings className="h-4 w-4 text-orange-300" aria-hidden="true" />
           <h2 className="text-base font-semibold text-white">SFTP Details</h2>
         </div>
 
@@ -1115,7 +1115,7 @@ export function InteractiveSettingsTab({
               className="mt-1 h-9 w-full rounded-lg border border-[#272d40] bg-[#07090f] px-3 text-sm text-white"
             />
           </label>
-          {msg && <p className="text-xs text-teal-300">{msg}</p>}
+          {msg && <p className="text-xs text-orange-300">{msg}</p>}
           {canEdit && (
             <Button type="submit" variant="teal" size="sm" disabled={saving}>
               {saving ? "Saving…" : "Save Details"}
@@ -1163,7 +1163,7 @@ export function InteractiveSettingsTab({
                 ))}
               </select>
             </label>
-            {imageMsg && <p className="text-xs text-teal-300">{imageMsg}</p>}
+            {imageMsg && <p className="text-xs text-orange-300">{imageMsg}</p>}
             {canEdit && (
               <Button type="submit" variant="teal" size="sm" disabled={savingImage}>
                 {savingImage ? "Updating…" : "Update Runtime"}
@@ -1290,7 +1290,7 @@ export function InteractiveActivityTab({
 
       {loading && !items ? (
         <Panel className="flex items-center justify-center gap-2 py-8 text-sm text-slate-400">
-          <Loader2 className="h-4 w-4 animate-spin text-teal-300" aria-hidden="true" />
+          <Loader2 className="h-4 w-4 animate-spin text-orange-300" aria-hidden="true" />
           <span>Loading audit log…</span>
         </Panel>
       ) : !items || items.length === 0 ? (
@@ -1305,7 +1305,7 @@ export function InteractiveActivityTab({
             const meta = formatActivityMeta(a.event, a.properties);
             return (
               <div key={`${a.timestamp}-${idx}`} className="relative flex flex-wrap items-start justify-between gap-3 rounded-xl border border-[#23283b] bg-[#0e111a]/90 px-4 py-3 text-sm backdrop-blur-md">
-                <span className="absolute -left-6 top-4 inline-flex h-5 w-5 items-center justify-center rounded-full border border-[#272d40] bg-[#090b12] text-teal-300">
+                <span className="absolute -left-6 top-4 inline-flex h-5 w-5 items-center justify-center rounded-full border border-[#272d40] bg-[#090b12] text-orange-300">
                   <Activity className="h-3 w-3" aria-hidden="true" />
                 </span>
                 <div className="min-w-0 flex-1">
@@ -1486,7 +1486,7 @@ export function InteractiveSubusersTab({
 
       {loading && !subusers ? (
         <Panel className="flex items-center justify-center gap-2 py-8 text-sm text-slate-400">
-          <Loader2 className="h-4 w-4 animate-spin text-teal-300" aria-hidden="true" />
+          <Loader2 className="h-4 w-4 animate-spin text-orange-300" aria-hidden="true" />
           <span>Loading subusers…</span>
         </Panel>
       ) : !subusers ? (

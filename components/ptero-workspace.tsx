@@ -588,7 +588,7 @@ export function PteroWorkspace({
       {/* Desktop Sidebar */}
       <aside className="hidden w-60 shrink-0 flex-col border-r border-[#1f2436] bg-[#06070b]/95 backdrop-blur-md lg:flex">
         <div className="flex h-14 items-center gap-2.5 border-b border-[#1f2436] px-4">
-          <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-teal-500/40 bg-teal-500/15 text-teal-300">
+          <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-orange-500/40 bg-orange-500/15 text-orange-300">
             <Gamepad2 className="h-4 w-4" aria-hidden="true" />
           </span>
           <div className="min-w-0">
@@ -608,25 +608,25 @@ export function PteroWorkspace({
                 type="button"
                 onClick={() => switchTab(tabId)}
                 aria-current={active ? "page" : undefined}
-                className={`group relative flex h-10 w-full cursor-pointer items-center gap-3 rounded-xl border px-3.5 text-left text-sm font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 ${
+                className={`group relative flex h-10 w-full cursor-pointer items-center gap-3 rounded-xl border px-3.5 text-left text-sm font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 ${
                   active
-                    ? "border-teal-400/50 bg-gradient-to-r from-teal-600/90 to-teal-500/75 text-white shadow-md shadow-teal-950/50"
-                    : "border-transparent text-slate-300 hover:-translate-y-0.5 hover:border-teal-500/35 hover:bg-[#121624]/95 hover:text-white hover:shadow-lg hover:shadow-black/50"
+                    ? "border-orange-400/50 bg-gradient-to-r from-orange-700/85 to-orange-600/65 text-white shadow-md shadow-orange-950/50"
+                    : "border-transparent text-slate-300 hover:-translate-y-0.5 hover:border-orange-500/35 hover:bg-[#121624]/95 hover:text-white hover:shadow-lg hover:shadow-black/50"
                 }`}
               >
                 <span
                   aria-hidden="true"
-                  className={`pointer-events-none absolute bottom-2 left-0 top-2 w-[3px] rounded-full bg-teal-400 shadow-[0_0_10px_rgba(45,212,191,0.9)] transition-all duration-150 ${
+                  className={`pointer-events-none absolute bottom-2 left-0 top-2 w-[3px] rounded-full bg-orange-400 shadow-[0_0_10px_rgba(234,122,52,0.75)] transition-all duration-150 ${
                     active ? "scale-y-100 opacity-100" : "scale-y-50 opacity-0 group-hover:scale-y-100 group-hover:opacity-100"
                   }`}
                 />
                 <span
                   aria-hidden="true"
-                  className={`pointer-events-none absolute bottom-2 right-0 top-2 w-[3px] rounded-full bg-teal-400 shadow-[0_0_10px_rgba(45,212,191,0.9)] transition-all duration-150 ${
+                  className={`pointer-events-none absolute bottom-2 right-0 top-2 w-[3px] rounded-full bg-orange-400 shadow-[0_0_10px_rgba(234,122,52,0.75)] transition-all duration-150 ${
                     active ? "scale-y-100 opacity-100" : "scale-y-50 opacity-0 group-hover:scale-y-100 group-hover:opacity-100"
                   }`}
                 />
-                <span className={active ? "text-white" : "text-slate-400 transition-colors group-hover:text-teal-300"}>
+                <span className={active ? "text-white" : "text-slate-400 transition-colors group-hover:text-orange-300"}>
                   {navIconMap[tabId]}
                 </span>
                 <span>{navLabels[tabId]}</span>
@@ -654,7 +654,7 @@ export function PteroWorkspace({
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-[#1f2436] bg-[#07080d]/85 px-4 backdrop-blur-md sm:px-6">
           <div className="flex min-w-0 items-center gap-2.5">
-            <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-teal-500/40 bg-teal-500/15 text-teal-300 lg:hidden">
+            <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-orange-500/40 bg-orange-500/15 text-orange-300 lg:hidden">
               <Gamepad2 className="h-4 w-4" aria-hidden="true" />
             </span>
             <span className="truncate text-sm font-semibold text-white">{serverName}</span>
@@ -686,7 +686,7 @@ export function PteroWorkspace({
                     href={`/?server=${encodeURIComponent(srv.id)}&tab=${activeTab}`}
                     className={`inline-flex h-8 cursor-pointer items-center rounded-lg border px-2.5 text-xs font-medium transition-colors ${
                       srv.id === activeServer.id
-                        ? "border-teal-500/50 bg-teal-600/20 text-teal-200"
+                        ? "border-orange-500/50 bg-orange-600/15 text-orange-200"
                         : "border-[#272d40] bg-[#131722] text-slate-300 hover:text-white"
                     }`}
                   >
@@ -716,7 +716,7 @@ export function PteroWorkspace({
                 type="button"
                 onClick={() => switchTab(tabId)}
                 className={`inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors ${
-                  active ? "bg-teal-600 text-white" : "border border-[#23283b] bg-[#111520] text-slate-300"
+                  active ? "bg-orange-700 text-white" : "border border-[#23283b] bg-[#111520] text-slate-300"
                 }`}
               >
                 {navIconMap[tabId]}
@@ -766,7 +766,7 @@ export function PteroWorkspace({
                         if (isCurrent) switchTab("terminal");
                         else router.push(`/?server=${encodeURIComponent(srv.id)}&tab=terminal`);
                       }}
-                      className="group relative flex cursor-pointer flex-col justify-between gap-4 overflow-hidden rounded-2xl border border-[#23283b] bg-[#0e111a]/90 p-4 pl-5 shadow-lg shadow-black/25 backdrop-blur-md transition-colors hover:border-teal-500/45 hover:bg-[#131724] md:flex-row md:items-center"
+                      className="group relative flex cursor-pointer flex-col justify-between gap-4 overflow-hidden rounded-2xl border border-[#23283b] bg-[#0e111a]/90 p-4 pl-5 shadow-lg shadow-black/25 backdrop-blur-md transition-colors hover:border-orange-500/45 hover:bg-[#131724] md:flex-row md:items-center"
                     >
                       <span
                         className={`absolute bottom-0 left-0 top-0 w-1 ${
@@ -774,12 +774,12 @@ export function PteroWorkspace({
                             ? "bg-emerald-500"
                             : isCurrent && status.tone === "red"
                             ? "bg-rose-500"
-                            : "bg-teal-500"
+                            : "bg-orange-500"
                         }`}
                         aria-hidden="true"
                       />
                       <div className="flex items-center gap-3.5">
-                        <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#272d40] bg-[#141926] text-teal-300">
+                        <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#272d40] bg-[#141926] text-orange-300">
                           <ServerIcon className="h-5 w-5" aria-hidden="true" />
                         </span>
                         <div>
@@ -833,7 +833,7 @@ export function PteroWorkspace({
                 <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
                   <div className="flex flex-wrap items-center gap-3">
                     <div className="inline-flex items-center gap-2 rounded-xl border border-[#272d40] bg-[#0a0d14] px-3 py-2">
-                      <Fingerprint className="h-4 w-4 text-teal-400" aria-hidden="true" />
+                      <Fingerprint className="h-4 w-4 text-orange-400" aria-hidden="true" />
                       <div>
                         <span className="block text-[10px] uppercase tracking-wider text-slate-400">Server ID</span>
                         <span className="font-mono text-xs font-semibold text-white">{activeServer.identifier}</span>
@@ -960,7 +960,7 @@ export function PteroWorkspace({
                             }
                           });
                       }}
-                      className="inline-flex cursor-pointer items-center gap-1 text-xs text-teal-300 hover:text-teal-200"
+                      className="inline-flex cursor-pointer items-center gap-1 text-xs text-orange-300 hover:text-orange-200"
                     >
                       <RefreshCw className="h-3 w-3" aria-hidden="true" />
                       <span>Reload Logs</span>
@@ -973,7 +973,7 @@ export function PteroWorkspace({
                         key={`${idx}-${line.slice(0, 12)}`}
                         className={
                           line.startsWith(">")
-                            ? "text-teal-300"
+                            ? "text-orange-300"
                             : /warn|error|exception/i.test(line)
                             ? "text-amber-300"
                             : "text-slate-200"
@@ -992,15 +992,15 @@ export function PteroWorkspace({
                             key={cmd}
                             type="button"
                             onClick={() => setCommandInput(cmd)}
-                            className="cursor-pointer rounded-md border border-[#23283b] bg-[#121623] px-2 py-0.5 font-mono text-[11px] text-slate-300 hover:border-teal-500/45 hover:text-white"
+                            className="cursor-pointer rounded-md border border-[#23283b] bg-[#121623] px-2 py-0.5 font-mono text-[11px] text-slate-300 hover:border-orange-500/45 hover:text-white"
                           >
                             {cmd}
                           </button>
                         ))}
                       </div>
                       <form onSubmit={sendCommand} className="flex flex-col gap-2 sm:flex-row">
-                        <div className="flex flex-1 items-center rounded-xl border border-[#272d40] bg-[#06080d] px-3 focus-within:border-teal-500 focus-within:ring-2 focus-within:ring-teal-500/25">
-                          <span className="mr-2 font-mono text-sm font-semibold text-teal-400">&raquo;</span>
+                        <div className="flex flex-1 items-center rounded-xl border border-[#272d40] bg-[#06080d] px-3 focus-within:border-orange-500 focus-within:ring-2 focus-within:ring-orange-500/25">
+                          <span className="mr-2 font-mono text-sm font-semibold text-orange-400">&raquo;</span>
                           <input
                             value={commandInput}
                             onChange={(e) => setCommandInput(e.target.value)}
@@ -1021,9 +1021,9 @@ export function PteroWorkspace({
 
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:col-span-3 xl:grid-cols-1">
                   {[
-                    { icon: <Globe className="h-4 w-4 text-teal-300" />, label: "Address", val: resolvedAddress || "Unavailable", copy: resolvedAddress },
+                    { icon: <Globe className="h-4 w-4 text-orange-300" />, label: "Address", val: resolvedAddress || "Unavailable", copy: resolvedAddress },
                     { icon: <Clock className="h-4 w-4 text-violet-300" />, label: "Uptime", val: stats?.uptime ? formatUptime(stats.uptime) : "Offline" },
-                    { icon: <Cpu className="h-4 w-4 text-teal-300" />, label: "CPU Load", val: cpuVal, sub: typeof limits?.cpu === "number" ? `${limits.cpu}%` : undefined, pct: cpuPct },
+                    { icon: <Cpu className="h-4 w-4 text-orange-300" />, label: "CPU Load", val: cpuVal, sub: typeof limits?.cpu === "number" ? `${limits.cpu}%` : undefined, pct: cpuPct },
                     { icon: <MemoryStick className="h-4 w-4 text-violet-300" />, label: "Memory", val: formatGiB(stats?.memory_bytes), sub: typeof limits?.memory === "number" ? formatLimitGiB(limits.memory) : undefined, pct: memPct },
                     { icon: <HardDrive className="h-4 w-4 text-sky-300" />, label: "Disk", val: formatGiB(stats?.disk_bytes), sub: typeof limits?.disk === "number" ? formatLimitGiB(limits.disk) : undefined, pct: diskPct },
                     { icon: <ArrowDownToLine className="h-4 w-4 text-emerald-300" />, label: "Inbound", val: typeof stats?.network_rx_bytes === "number" ? fmtNet(stats.network_rx_bytes) : "0 B" },
@@ -1047,7 +1047,7 @@ export function PteroWorkspace({
                       </div>
                       {typeof tile.pct === "number" && (
                         <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
-                          <div className="h-full rounded-full bg-teal-400 transition-all duration-300" style={{ width: `${Math.min(100, Math.max(0, tile.pct))}%` }} />
+                          <div className="h-full rounded-full bg-orange-400 transition-all duration-300" style={{ width: `${Math.min(100, Math.max(0, tile.pct))}%` }} />
                         </div>
                       )}
                     </div>
