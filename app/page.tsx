@@ -10,18 +10,19 @@ import {
   ShieldAlert,
   Terminal,
 } from "lucide-react";
+import { AuthCard } from "@/components/auth-card";
+import { MfaChallengeCard, WorkspaceAuthenticatorButton } from "@/components/mfa-security";
 import { PanelShell, type NavItem, type NavTabId } from "@/components/panel-shell";
 import { type SafeServer } from "@/components/ptero-tabs";
 import { ClearWorkspaceCache } from "@/components/clear-workspace-cache";
 import { PteroWorkspace } from "@/components/ptero-workspace";
-import { Badge, Button } from "@/components/ui";
+import { Badge } from "@/components/ui";
 import {
   AddServerPanel,
   SystemStatusPanel,
 } from "@/components/workspace-views";
 import { loadWorkspace, type Server } from "@/lib/hosting";
 import { type Role } from "@/lib/permissions";
-import { login } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +30,10 @@ const notices: Record<string, { text: string; tone: "green" | "red" }> = {
   accepted: { text: "Request accepted by provider.", tone: "green" },
   failed: { text: "Request failed. Check your access and provider connection.", tone: "red" },
   signin: { text: "Sign-in failed. Check your email and password.", tone: "red" },
+  signup_check_email: { text: "Account created! Check your inbox for a confirmation link before signing in.", tone: "green" },
+  signup_failed: { text: "Could not create account. Use a valid email, matching 8+ character passwords, or try signing in.", tone: "red" },
+  oauth_failed: { text: "Google sign-in could not be completed. Verify Google provider setup in Supabase Auth.", tone: "red" },
+  email_confirmed: { text: "Email confirmed! You can now sign in to your workspace.", tone: "green" },
   connected: { text: "Pterodactyl panel verified and servers imported.", tone: "green" },
   connect_failed: { text: "Could not connect panel. Check the HTTPS Panel URL and Client API Key (ptlc_...).", tone: "red" },
   disconnected: { text: "Server disconnected from your workspace.", tone: "green" },
@@ -91,7 +96,31 @@ export default async function Home({
 
         <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
           {notice && <NoticeBanner notice={notice} clearHref="/" />}
-          <EntryView configured={configured} unavailable={workspace === undefined} />
+          <EntryView
+            configured={configured}
+            unavailable={workspace === undefined}
+            initialMode={query.mode === "signup" ? "signup" : "signin"}
+          />
+        </main>
+      </div>
+    );
+  }
+
+  if (workspace?.mfaRequired) {
+    return (
+      <div className="min-h-screen">
+        <header className="sticky top-0 z-20 border-b border-[#1f2436] bg-[#07080d]/85 backdrop-blur-md">
+          <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
+            <Link href="/" className="inline-flex items-center gap-2.5">
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-orange-500/40 bg-orange-500/15 text-orange-300">
+                <Gamepad2 className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <span className="text-sm font-bold tracking-wide text-white">PTERO-FLY</span>
+            </Link>
+          </div>
+        </header>
+        <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+          <MfaChallengeCard userEmail={user.email} />
         </main>
       </div>
     );
@@ -111,13 +140,16 @@ export default async function Home({
         activeTab={emptyTab}
         navItems={emptyNav}
         topRightExtra={
-          <Link
-            href="/preview"
-            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-[#272d40] bg-[#131722]/90 px-3 text-xs font-medium text-slate-200 transition-colors hover:border-orange-500/45 hover:text-white"
-          >
-            <Eye className="h-3.5 w-3.5 text-orange-300" aria-hidden="true" />
-            <span>Preview Panel</span>
-          </Link>
+          <div className="flex items-center gap-2">
+            <WorkspaceAuthenticatorButton />
+            <Link
+              href="/preview"
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-[#272d40] bg-[#131722]/90 px-3 text-xs font-medium text-slate-200 transition-colors hover:border-orange-500/45 hover:text-white"
+            >
+              <Eye className="h-3.5 w-3.5 text-orange-300" aria-hidden="true" />
+              <span>Preview Panel</span>
+            </Link>
+          </div>
         }
       >
         {notice && <NoticeBanner notice={notice} clearHref={`/?tab=${emptyTab}`} />}
@@ -182,7 +214,15 @@ function NoticeBanner({
   );
 }
 
-function EntryView({ configured, unavailable }: { configured: boolean; unavailable: boolean }) {
+function EntryView({
+  configured,
+  unavailable,
+  initialMode,
+}: {
+  configured: boolean;
+  unavailable: boolean;
+  initialMode: "signin" | "signup";
+}) {
   const highlights = [
     {
       icon: <Terminal className="h-4 w-4 text-orange-400" aria-hidden="true" />,
@@ -253,40 +293,7 @@ function EntryView({ configured, unavailable }: { configured: boolean; unavailab
           </div>
         ) : (
           <div>
-            <h2 className="text-xl font-semibold text-white">Sign in to workspace</h2>
-            <p className="mt-1 text-xs text-slate-400">
-              Pterodactyl Client API keys remain encrypted on the server and are never exposed to the browser.
-            </p>
-
-            <form action={login} className="mt-6 space-y-4">
-              <label className="block text-xs font-medium text-slate-300">
-                Email address
-                <input
-                  name="email"
-                  type="email"
-                  autoComplete="username"
-                  required
-                  placeholder="player@example.com"
-                  className="mt-1.5 h-10 w-full rounded-xl border border-[#272d40] bg-[#07080d] px-3.5 text-sm text-white placeholder:text-slate-500 focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-500/25"
-                />
-              </label>
-
-              <label className="block text-xs font-medium text-slate-300">
-                Password
-                <input
-                  name="password"
-                  type="password"
-                  autoComplete="current-password"
-                  required
-                  placeholder="••••••••••••"
-                  className="mt-1.5 h-10 w-full rounded-xl border border-[#272d40] bg-[#07080d] px-3.5 text-sm text-white placeholder:text-slate-500 focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-500/25"
-                />
-              </label>
-
-              <Button type="submit" variant="teal" className="mt-2 h-10 w-full">
-                Sign in
-              </Button>
-            </form>
+            <AuthCard initialMode={initialMode} />
 
             <div className="mt-5 border-t border-[#23283b] pt-4 text-center">
               <Link

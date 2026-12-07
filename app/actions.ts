@@ -1,18 +1,53 @@
 "use server";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { encryptToken } from "@/lib/token-storage";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { access, accessCookieName, clientApi, discoverPterodactylServers, invalidateServerCache } from "@/lib/hosting";
 import type { Permission } from "@/lib/permissions";
 
+async function requestOrigin(): Promise<string> {
+  const h = await headers();
+  const host = (h.get("x-forwarded-host") || h.get("host") || "").split(",")[0].trim();
+  const proto = (h.get("x-forwarded-proto") || "https").split(",")[0].trim() === "http" ? "http" : "https";
+  if (/^[a-zA-Z0-9.-]+(:\d+)?$/.test(host)) {
+    return `${proto}://${host}`;
+  }
+  return process.env.NEXT_PUBLIC_SITE_URL || "https://ptero-fly.vercel.app";
+}
+
 export async function login(form: FormData) {
   const db = await createClient();
   const { error } = await db.auth.signInWithPassword({
-    email: String(form.get("email")),
-    password: String(form.get("password")),
+    email: String(form.get("email") || "").trim(),
+    password: String(form.get("password") || ""),
   });
   redirect(error ? "/?message=signin" : "/");
+}
+
+export async function signup(form: FormData) {
+  const email = String(form.get("email") || "").trim();
+  const password = String(form.get("password") || "");
+  const confirmPassword = String(form.get("confirmPassword") || "");
+  if (!email || !email.includes("@") || password.length < 8 || password !== confirmPassword) {
+    redirect("/?mode=signup&message=signup_failed");
+  }
+  const db = await createClient();
+  const origin = await requestOrigin();
+  const { data, error } = await db.auth.signUp({
+    email,
+    password,
+    options: {
+      emailRedirectTo: `${origin}/auth/confirm`,
+    },
+  });
+  if (error) {
+    redirect("/?mode=signup&message=signup_failed");
+  }
+  if (!data.session) {
+    redirect("/?message=signup_check_email");
+  }
+  redirect("/");
 }
 
 export async function logout() {

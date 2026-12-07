@@ -44,6 +44,7 @@ import { logout } from "@/app/actions";
 import { rolePermissions } from "@/lib/permissions";
 import { type AccountSnapshot } from "./account-tab";
 import { CopyButton } from "./copy-button";
+import { WorkspaceAuthenticatorButton } from "./mfa-security";
 import { type NavTabId } from "./panel-shell";
 import type { SafeServer } from "./ptero-tabs";
 import type { TelemetrySample } from "./telemetry-charts";
@@ -879,12 +880,15 @@ export function PteroWorkspace({
               {userEmail}
             </p>
           )}
-          <form action={logout}>
-            <Button type="submit" variant="default" size="sm" className="w-full justify-start">
-              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Logout</span>
-            </Button>
-          </form>
+          <div className="flex items-center gap-2">
+            <WorkspaceAuthenticatorButton />
+            <form action={logout} className="flex-1">
+              <Button type="submit" variant="default" size="sm" className="w-full justify-start">
+                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Logout</span>
+              </Button>
+            </form>
+          </div>
         </div>
       </aside>
 
@@ -943,12 +947,15 @@ export function PteroWorkspace({
                 ))}
               </div>
             )}
-            <form action={logout} className={sidebarOpen ? "lg:hidden" : ""}>
-              <Button type="submit" variant="default" size="sm" aria-label="Sign out">
-                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                {!sidebarOpen && <span className="hidden sm:inline">Logout</span>}
-              </Button>
-            </form>
+            <div className={sidebarOpen ? "flex items-center gap-2 lg:hidden" : "flex items-center gap-2"}>
+              <WorkspaceAuthenticatorButton />
+              <form action={logout}>
+                <Button type="submit" variant="default" size="sm" aria-label="Sign out">
+                  <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                  {!sidebarOpen && <span className="hidden sm:inline">Logout</span>}
+                </Button>
+              </form>
+            </div>
           </div>
         </header>
 

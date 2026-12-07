@@ -186,10 +186,27 @@ export async function memberships() {
   return { user, rows: data as { server_id: string; role: Role }[] };
 }
 
+async function requiresMfaChallenge(db: Awaited<ReturnType<typeof createClient>>): Promise<boolean> {
+  if (!db.auth.mfa || typeof db.auth.mfa.getAuthenticatorAssuranceLevel !== "function") {
+    return false;
+  }
+  try {
+    const { data } = await db.auth.mfa.getAuthenticatorAssuranceLevel();
+    return Boolean(data && data.nextLevel === "aal2" && data.currentLevel !== "aal2");
+  } catch {
+    return false;
+  }
+}
+
 export async function loadWorkspace() {
   const db = await createClient();
   const user = await resolveUser(db);
-  if (!user) return { user: null, servers: {} as Record<string, Server>, rows: [] as { server_id: string; role: Role }[] };
+  if (!user) {
+    return { user: null, mfaRequired: false, servers: {} as Record<string, Server>, rows: [] as { server_id: string; role: Role }[] };
+  }
+  if (await requiresMfaChallenge(db)) {
+    return { user, mfaRequired: true, servers: {} as Record<string, Server>, rows: [] as { server_id: string; role: Role }[] };
+  }
 
   const [membersRes, connectedRes] = await Promise.all([
     db.from("server_members").select("server_id,role").eq("user_id", user.id),
@@ -230,13 +247,14 @@ export async function loadWorkspace() {
     }
   }
 
-  return { user, servers, rows };
+  return { user, mfaRequired: false, servers, rows };
 }
 
 export async function access(id: string, required: Permission, { fresh = false } = {}) {
   const db = await createClient();
   const user = await resolveUser(db);
   if (!user) throw Error("Access denied");
+  if (await requiresMfaChallenge(db)) throw Error("Access denied");
 
   const cacheKey = `${user.id}:${id}`;
   if (!fresh) {
