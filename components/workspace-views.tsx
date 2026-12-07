@@ -80,6 +80,7 @@ export type StartupData = {
   meta?: {
     startup_command?: string;
     docker_image?: string;
+    docker_images?: Record<string, string>;
   };
   data?: Array<{
     attributes: {
@@ -98,6 +99,18 @@ export type ActivityItem = {
     ip?: string;
     timestamp: string;
     properties?: Record<string, unknown>;
+  };
+};
+
+export type SubuserItem = {
+  attributes: {
+    uuid: string;
+    username: string;
+    email: string;
+    image?: string;
+    "2fa_enabled"?: boolean;
+    created_at?: string;
+    permissions: string[];
   };
 };
 

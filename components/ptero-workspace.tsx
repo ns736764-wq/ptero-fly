@@ -50,6 +50,7 @@ import {
   InteractiveSchedulesTab,
   InteractiveSettingsTab,
   InteractiveStartupTab,
+  InteractiveSubusersTab,
   type SafeServer,
 } from "./ptero-tabs";
 import { TelemetryCharts, type TelemetrySample } from "./telemetry-charts";
@@ -61,7 +62,6 @@ import {
   formatUptime,
   stateBadge,
   SystemStatusPanel,
-  UsersTab,
   type ActivityItem,
   type AllocationItem,
   type ProviderItem,
@@ -69,6 +69,7 @@ import {
   type ServerMeta,
   type ServerUsage,
   type StartupData,
+  type SubuserItem,
 } from "./workspace-views";
 
 function fmtNet(bytes: number) {
@@ -89,6 +90,7 @@ type CachedServerSnapshot = {
   allocations?: AllocationItem[] | null;
   startup?: StartupData | null;
   activity?: ActivityItem[] | null;
+  subusers?: SubuserItem[] | null;
   logs?: string[];
 };
 
@@ -115,12 +117,12 @@ const navLabels: Record<NavTabId, string> = {
   files: "Files",
   plugins: "Plugins",
   schedules: "Schedules",
-  users: "Users",
+  users: "Subusers",
   backups: "Backups",
   network: "Network",
   startup: "Startup",
   settings: "Settings",
-  activity: "Activity",
+  activity: "Audit Log",
   add: "Add Server",
 };
 
@@ -165,6 +167,7 @@ export function PteroWorkspace({
   const [allocations, setAllocations] = useState<AllocationItem[] | null>(null);
   const [startup, setStartup] = useState<StartupData | null>(null);
   const [activity, setActivity] = useState<ActivityItem[] | null>(null);
+  const [subusers, setSubusers] = useState<SubuserItem[] | null>(null);
   const [tabLoading, setTabLoading] = useState(false);
 
   const logBoxRef = useRef<HTMLDivElement | null>(null);
@@ -192,7 +195,7 @@ export function PteroWorkspace({
     ...(activeServer.hasToken
       ? (["files", "plugins", "schedules", "backups", "network", "startup"] as NavTabId[])
       : []),
-    ...(activeServer.role === "owner" ? (["users"] as NavTabId[]) : []),
+    ...(activeServer.hasToken && canManage ? (["users"] as NavTabId[]) : []),
     "settings",
     ...(activeServer.hasToken ? (["activity"] as NavTabId[]) : []),
     "add",
@@ -274,6 +277,13 @@ export function PteroWorkspace({
             saveSnapshot({ activity: d.items });
           }
         });
+      } else if (next === "users" && subusers === null) {
+        void fetchTabView("subusers").then((d) => {
+          if (d?.subusers) {
+            setSubusers(d.subusers);
+            saveSnapshot({ subusers: d.subusers });
+          }
+        });
       }
     },
     [
@@ -289,6 +299,7 @@ export function PteroWorkspace({
       saveSnapshot,
       schedules,
       startup,
+      subusers,
     ]
   );
 
@@ -331,6 +342,7 @@ export function PteroWorkspace({
           if (snap.allocations) setAllocations(snap.allocations);
           if (snap.startup) setStartup(snap.startup);
           if (snap.activity) setActivity(snap.activity);
+          if (snap.subusers) setSubusers(snap.subusers);
           if (snap.logs && snap.logs.length > 0) setLogs(snap.logs);
         });
       }
@@ -414,6 +426,13 @@ export function PteroWorkspace({
           if (cancelled || !d?.items) return;
           setActivity(d.items);
           saveSnapshot({ activity: d.items });
+        }),
+      fetch(`${base}?view=subusers`, { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d: { subusers?: SubuserItem[] } | null) => {
+          if (cancelled || !d?.subusers) return;
+          setSubusers(d.subusers);
+          saveSnapshot({ subusers: d.subusers });
         }),
     ]);
 
@@ -1107,7 +1126,22 @@ export function PteroWorkspace({
             />
           )}
 
-          {activeTab === "users" && <UsersTab serverId={activeServer.id} />}
+          {activeTab === "users" && (
+            <InteractiveSubusersTab
+              subusers={subusers}
+              loading={tabLoading}
+              canManage={canManage}
+              onRefresh={() => {
+                void fetchTabView("subusers").then((d) => {
+                  if (d?.subusers) {
+                    setSubusers(d.subusers);
+                    saveSnapshot({ subusers: d.subusers });
+                  }
+                });
+              }}
+              onPost={postPanelOp}
+            />
+          )}
 
           {activeTab === "backups" && (
             <InteractiveBackupsTab
@@ -1168,9 +1202,18 @@ export function PteroWorkspace({
             <InteractiveSettingsTab
               server={{ ...activeServer, name: serverName }}
               meta={meta}
+              startup={startup}
               canEdit={canManage}
               onPost={postPanelOp}
               onRenamed={(newName) => setServerName(newName)}
+              onRefresh={() => {
+                void fetchTabView("startup").then((d) => {
+                  if (d?.startup) {
+                    setStartup(d.startup);
+                    saveSnapshot({ startup: d.startup });
+                  }
+                });
+              }}
             />
           )}
 

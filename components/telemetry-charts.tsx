@@ -45,12 +45,49 @@ function ChartFrame({
   domainMax?: number;
 }) {
   const isClient = useSyncExternalStore(emptySubscribe, () => true, () => false);
+  const values = samples.map((s) => Number(s[dataKey] ?? 0));
+  const avgVal = values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
+  const peakVal = values.length ? Math.max(...values) : null;
+  const deltaVal = values.length >= 2 ? values[values.length - 1] - values[0] : null;
+  const trendLabel =
+    deltaVal === null
+      ? "—"
+      : `${deltaVal >= 0 ? "+" : ""}${deltaVal.toFixed(1)} ${unit}`;
 
   return (
     <div className="rounded-xl border border-[#23283b] bg-[#0e111a]/90 p-4 shadow-lg shadow-black/25 backdrop-blur-md">
       <div className="mb-3 flex items-center justify-between gap-2">
         <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">{title}</h3>
         <span className="font-mono text-xs font-medium text-white tabular-nums">{valueLabel}</span>
+      </div>
+
+      <div className="mb-3 grid grid-cols-3 gap-2">
+        <div className="rounded-lg border border-[#1f2436] bg-[#07090f]/80 px-2.5 py-1.5">
+          <div className="text-[10px] text-slate-400">Latest avg</div>
+          <div className="mt-0.5 font-mono text-xs font-semibold text-white tabular-nums">
+            {avgVal !== null ? `${avgVal.toFixed(1)} ${unit}` : "—"}
+          </div>
+        </div>
+        <div className="rounded-lg border border-[#1f2436] bg-[#07090f]/80 px-2.5 py-1.5">
+          <div className="text-[10px] text-slate-400">Period peak</div>
+          <div className="mt-0.5 font-mono text-xs font-semibold text-amber-300 tabular-nums">
+            {peakVal !== null ? `${peakVal.toFixed(1)} ${unit}` : "—"}
+          </div>
+        </div>
+        <div className="rounded-lg border border-[#1f2436] bg-[#07090f]/80 px-2.5 py-1.5">
+          <div className="text-[10px] text-slate-400">Trend</div>
+          <div
+            className={`mt-0.5 font-mono text-xs font-semibold tabular-nums ${
+              deltaVal === null
+                ? "text-slate-400"
+                : deltaVal > 0
+                  ? "text-amber-300"
+                  : "text-emerald-300"
+            }`}
+          >
+            {trendLabel}
+          </div>
+        </div>
       </div>
 
       <div className="h-[136px] w-full">

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import {
   Activity,
+  AlertTriangle,
   Archive,
   ArrowUpLeft,
   CalendarClock,
@@ -26,6 +27,8 @@ import {
   Sliders,
   Terminal,
   Trash2,
+  UserPlus,
+  Users,
   X,
 } from "lucide-react";
 import { disconnectServer } from "@/app/actions";
@@ -39,6 +42,7 @@ import {
   type ScheduleItem,
   type ServerMeta,
   type StartupData,
+  type SubuserItem,
 } from "./workspace-views";
 
 export type SafeServer = {
@@ -950,20 +954,33 @@ export function InteractiveStartupTab({
 export function InteractiveSettingsTab({
   server,
   meta,
+  startup,
   canEdit,
   onPost,
   onRenamed,
+  onRefresh,
 }: {
   server: SafeServer;
   meta: ServerMeta | null;
+  startup?: StartupData | null;
   canEdit: boolean;
   onPost: PanelPostFn;
   onRenamed: (newName: string) => void;
+  onRefresh?: () => void;
 }) {
   const [name, setName] = useState(meta?.attributes?.name || server.name);
   const [description, setDescription] = useState(meta?.attributes?.description || "");
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+
+  const dockerImages = startup?.meta?.docker_images ? Object.entries(startup.meta.docker_images) : [];
+  const [selectedImage, setSelectedImage] = useState(startup?.meta?.docker_image || "");
+  const [savingImage, setSavingImage] = useState(false);
+  const [imageMsg, setImageMsg] = useState<string | null>(null);
+
+  const [confirmReinstall, setConfirmReinstall] = useState(false);
+  const [reinstalling, setReinstalling] = useState(false);
+  const [reinstallMsg, setReinstallMsg] = useState<string | null>(null);
 
   const sftpIp = meta?.attributes?.sftp_details?.ip;
   const sftpPort = meta?.attributes?.sftp_details?.port;
@@ -981,6 +998,35 @@ export function InteractiveSettingsTab({
       onRenamed(name.trim());
     } else {
       setMsg(res.error || "Failed to update server details.");
+    }
+  }
+
+  async function handleSaveDockerImage(e: React.FormEvent) {
+    e.preventDefault();
+    const img = selectedImage || startup?.meta?.docker_image || "";
+    if (!img) return;
+    setSavingImage(true);
+    setImageMsg(null);
+    const res = await onPost({ op: "setDockerImage", dockerImage: img });
+    setSavingImage(false);
+    if (res.ok) {
+      setImageMsg("Runtime Docker image updated.");
+      onRefresh?.();
+    } else {
+      setImageMsg(res.error || "Failed to update Docker image.");
+    }
+  }
+
+  async function handleReinstall() {
+    setReinstalling(true);
+    setReinstallMsg(null);
+    const res = await onPost({ op: "reinstallServer" });
+    setReinstalling(false);
+    setConfirmReinstall(false);
+    if (res.ok) {
+      setReinstallMsg("Server reinstall queued. Check Console for progress.");
+    } else {
+      setReinstallMsg(res.error || "Failed to trigger server reinstall.");
     }
   }
 
@@ -1058,6 +1104,67 @@ export function InteractiveSettingsTab({
         </dl>
       </Panel>
 
+      {dockerImages.length > 0 && (
+        <Panel>
+          <div className="flex items-center gap-2 border-b border-[#23283b] pb-3">
+            <Sliders className="h-4 w-4 text-sky-300" aria-hidden="true" />
+            <h2 className="text-base font-semibold text-white">Application &amp; Runtime</h2>
+          </div>
+          <form onSubmit={handleSaveDockerImage} className="mt-4 space-y-3">
+            <label className="block text-xs font-medium text-slate-300">
+              Docker / Java Image
+              <select
+                value={selectedImage || startup?.meta?.docker_image || ""}
+                disabled={!canEdit}
+                onChange={(e) => setSelectedImage(e.target.value)}
+                className="mt-1.5 h-9 w-full cursor-pointer rounded-lg border border-[#272d40] bg-[#07090f] px-3 font-mono text-xs text-white disabled:opacity-60"
+              >
+                {dockerImages.map(([label, img]) => (
+                  <option key={img} value={img}>
+                    {label} ({img})
+                  </option>
+                ))}
+              </select>
+            </label>
+            {imageMsg && <p className="text-xs text-teal-300">{imageMsg}</p>}
+            {canEdit && (
+              <Button type="submit" variant="teal" size="sm" disabled={savingImage}>
+                {savingImage ? "Updating…" : "Update Runtime"}
+              </Button>
+            )}
+          </form>
+        </Panel>
+      )}
+
+      {canEdit && (
+        <Panel className="border-rose-500/30">
+          <div className="flex items-center gap-2 border-b border-rose-500/20 pb-3">
+            <AlertTriangle className="h-4 w-4 text-rose-400" aria-hidden="true" />
+            <h2 className="text-base font-semibold text-white">Danger Zone — Reinstall Server</h2>
+          </div>
+          <p className="mt-3 text-xs leading-relaxed text-slate-400">
+            Reinstalling runs the egg install script again. Some files may be overwritten or reset depending on your server egg.
+          </p>
+          {reinstallMsg && <p className="mt-2 text-xs text-amber-300">{reinstallMsg}</p>}
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            {!confirmReinstall ? (
+              <Button type="button" variant="danger" size="sm" onClick={() => setConfirmReinstall(true)}>
+                Reinstall Server
+              </Button>
+            ) : (
+              <>
+                <Button type="button" variant="danger" size="sm" disabled={reinstalling} onClick={() => void handleReinstall()}>
+                  {reinstalling ? "Reinstalling…" : "Confirm Reinstall"}
+                </Button>
+                <Button type="button" variant="default" size="sm" onClick={() => setConfirmReinstall(false)}>
+                  Cancel
+                </Button>
+              </>
+            )}
+          </div>
+        </Panel>
+      )}
+
       {server.source === "connected" && (
         <Panel>
           <h2 className="text-base font-semibold text-white">Workspace Connection</h2>
@@ -1077,6 +1184,51 @@ export function InteractiveSettingsTab({
   );
 }
 
+function formatActivityMeta(event: string, properties?: Record<string, unknown>) {
+  const map: Record<string, { title: string; tone: BadgeTone }> = {
+    "server:power.start": { title: "Instance started", tone: "green" },
+    "server:power.restart": { title: "Instance restarted", tone: "amber" },
+    "server:power.stop": { title: "Instance stopped", tone: "neutral" },
+    "server:power.kill": { title: "Instance killed", tone: "red" },
+    "server:console.command": { title: "Console command executed", tone: "neutral" },
+    "server:file.write": { title: "File saved", tone: "neutral" },
+    "server:file.read": { title: "File viewed", tone: "neutral" },
+    "server:file.delete": { title: "File removed", tone: "red" },
+    "server:file.rename": { title: "File renamed", tone: "neutral" },
+    "server:file.create-directory": { title: "Directory created", tone: "green" },
+    "server:backup.create": { title: "Backup created", tone: "green" },
+    "server:backup.delete": { title: "Backup deleted", tone: "red" },
+    "server:backup.download": { title: "Backup downloaded", tone: "neutral" },
+    "server:schedule.create": { title: "Schedule created", tone: "green" },
+    "server:schedule.execute": { title: "Schedule triggered", tone: "amber" },
+    "server:schedule.delete": { title: "Schedule deleted", tone: "red" },
+    "server:subuser.create": { title: "Subuser invited", tone: "green" },
+    "server:subuser.update": { title: "Subuser permissions updated", tone: "amber" },
+    "server:subuser.delete": { title: "Subuser removed", tone: "red" },
+    "server:settings.rename": { title: "Server renamed", tone: "neutral" },
+    "server:settings.reinstall": { title: "Server reinstalled", tone: "amber" },
+    "server:startup.edit": { title: "Startup variable updated", tone: "amber" },
+  };
+  const info = map[event] || { title: event, tone: "neutral" as BadgeTone };
+  const fileDetail =
+    (typeof properties?.file === "string" && properties.file) ||
+    (typeof properties?.directory === "string" && properties.directory) ||
+    (Array.isArray(properties?.files) && properties.files.map(String).join(", ")) ||
+    (typeof properties?.email === "string" && properties.email) ||
+    (typeof properties?.name === "string" && properties.name) ||
+    (typeof properties?.command === "string" && properties.command) ||
+    "";
+  return { ...info, detail: fileDetail };
+}
+
+function relativeTime(iso: string) {
+  const diffSec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+  if (diffSec < 60) return `${diffSec}s ago`;
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+  return `${Math.floor(diffSec / 86400)}d ago`;
+}
+
 export function InteractiveActivityTab({
   items,
   loading,
@@ -1090,8 +1242,8 @@ export function InteractiveActivityTab({
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-lg font-semibold text-white">Server Activity</h1>
-          <p className="text-xs text-slate-400">Recent power, console, file, and schedule events</p>
+          <h1 className="text-lg font-semibold text-white">Audit Log</h1>
+          <p className="text-xs text-slate-400">Timeline of power, file, plugin, schedule, and subuser events</p>
         </div>
         <Button type="button" variant="default" size="sm" onClick={onRefresh} disabled={loading}>
           <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
@@ -1102,36 +1254,246 @@ export function InteractiveActivityTab({
       {loading && !items ? (
         <Panel className="flex items-center justify-center gap-2 py-8 text-sm text-slate-400">
           <Loader2 className="h-4 w-4 animate-spin text-teal-300" aria-hidden="true" />
-          <span>Loading activity…</span>
+          <span>Loading audit log…</span>
         </Panel>
       ) : !items || items.length === 0 ? (
         <Panel>
           <p className="text-center text-sm text-slate-400">
-            {items ? "No recent activity recorded." : "Activity log unavailable for this API key."}
+            {items ? "No recent activity recorded." : "Activity log unavailable for this API key (requires activity.read)."}
           </p>
         </Panel>
       ) : (
-        <div className="space-y-2">
-          {items.map(({ attributes: a }, idx) => (
-            <div
-              key={`${a.timestamp}-${idx}`}
-              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#23283b] bg-[#0e111a]/90 px-4 py-3 text-sm backdrop-blur-md"
-            >
-              <div className="flex items-center gap-3">
-                <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-teal-500/35 bg-teal-500/15 text-teal-300">
-                  <Activity className="h-4 w-4" aria-hidden="true" />
+        <div className="relative space-y-4 pl-6 before:absolute before:bottom-3 before:left-2.5 before:top-3 before:w-px before:bg-[#23283b]">
+          {items.map(({ attributes: a }, idx) => {
+            const meta = formatActivityMeta(a.event, a.properties);
+            return (
+              <div key={`${a.timestamp}-${idx}`} className="relative flex flex-wrap items-start justify-between gap-3 rounded-xl border border-[#23283b] bg-[#0e111a]/90 px-4 py-3 text-sm backdrop-blur-md">
+                <span className="absolute -left-6 top-4 inline-flex h-5 w-5 items-center justify-center rounded-full border border-[#272d40] bg-[#090b12] text-teal-300">
+                  <Activity className="h-3 w-3" aria-hidden="true" />
                 </span>
-                <div>
-                  <p className="font-mono text-xs font-semibold text-white">{a.event}</p>
-                  <p className="text-xs text-slate-400">
-                    {a.ip ? `${a.ip} · ` : ""}
-                    {new Date(a.timestamp).toLocaleString()}
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-xs font-semibold text-white">{meta.title}</p>
+                    <Badge tone={meta.tone}>{a.event}</Badge>
+                  </div>
+                  {meta.detail && (
+                    <p className="mt-1 truncate font-mono text-xs text-slate-300">{meta.detail}</p>
+                  )}
+                  <p className="mt-1 text-[11px] text-slate-400">
+                    {relativeTime(a.timestamp)} · {new Date(a.timestamp).toLocaleString()}
+                    {a.ip ? ` · ${a.ip}` : ""}
                   </p>
                 </div>
               </div>
-              <Badge tone="neutral">Audit</Badge>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const SUBUSER_PRESETS: Record<"operator" | "developer" | "viewer", { label: string; perms: string[] }> = {
+  operator: {
+    label: "Operator (Console, Power & Backups)",
+    perms: [
+      "control.console",
+      "control.start",
+      "control.stop",
+      "control.restart",
+      "backup.read",
+      "backup.create",
+      "activity.read",
+    ],
+  },
+  developer: {
+    label: "Developer (Files, Plugins, Startup & Console)",
+    perms: [
+      "control.console",
+      "control.start",
+      "control.restart",
+      "file.read",
+      "file.read-content",
+      "file.create",
+      "file.update",
+      "file.delete",
+      "startup.read",
+      "startup.update",
+      "activity.read",
+    ],
+  },
+  viewer: {
+    label: "Read-only (View Files, Backups & Activity)",
+    perms: ["file.read", "file.read-content", "backup.read", "allocation.read", "startup.read", "activity.read"],
+  },
+};
+
+export function InteractiveSubusersTab({
+  subusers,
+  loading,
+  canManage,
+  onRefresh,
+  onPost,
+}: {
+  subusers: SubuserItem[] | null;
+  loading: boolean;
+  canManage: boolean;
+  onRefresh: () => void;
+  onPost: PanelPostFn;
+}) {
+  const [showInvite, setShowInvite] = useState(false);
+  const [email, setEmail] = useState("");
+  const [preset, setPreset] = useState<"operator" | "developer" | "viewer">("operator");
+  const [submitting, setSubmitting] = useState(false);
+  const [feedback, setFeedback] = useState<{ text: string; tone: "green" | "red" } | null>(null);
+
+  async function handleInvite(e: React.FormEvent) {
+    e.preventDefault();
+    if (!email.trim()) return;
+    setSubmitting(true);
+    setFeedback(null);
+    const res = await onPost({
+      op: "createSubuser",
+      email: email.trim(),
+      permissions: SUBUSER_PRESETS[preset].perms,
+    });
+    setSubmitting(false);
+    if (res.ok) {
+      setEmail("");
+      setShowInvite(false);
+      setFeedback({ text: "Subuser invited on Pterodactyl.", tone: "green" });
+      onRefresh();
+    } else {
+      setFeedback({ text: res.error || "Failed to invite subuser.", tone: "red" });
+    }
+  }
+
+  async function handleRemove(uuid: string, userEmail: string) {
+    setFeedback(null);
+    const res = await onPost({ op: "deleteSubuser", uuid });
+    if (res.ok) {
+      setFeedback({ text: `Removed subuser ${userEmail}.`, tone: "green" });
+      onRefresh();
+    } else {
+      setFeedback({ text: res.error || "Failed to remove subuser.", tone: "red" });
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h1 className="text-lg font-semibold text-white">Subusers</h1>
+          <p className="text-xs text-slate-400">Invite teammates via their Pterodactyl panel email and manage permissions</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button type="button" variant="default" size="sm" onClick={onRefresh} disabled={loading}>
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
+            <span>Refresh</span>
+          </Button>
+          {canManage && (
+            <Button type="button" variant="teal" size="sm" onClick={() => setShowInvite((v) => !v)}>
+              <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Invite user</span>
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {feedback && (
+        <div
+          className={`rounded-xl border px-3.5 py-2.5 text-xs ${
+            feedback.tone === "green"
+              ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-200"
+              : "border-rose-500/35 bg-rose-500/10 text-rose-200"
+          }`}
+        >
+          {feedback.text}
+        </div>
+      )}
+
+      {showInvite && canManage && (
+        <Panel>
+          <form onSubmit={handleInvite} className="grid grid-cols-1 gap-3 md:grid-cols-12">
+            <label className="block text-xs text-slate-300 md:col-span-5">
+              Panel User Email
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+                placeholder="teammate@example.com"
+                className="mt-1 h-9 w-full rounded-lg border border-[#272d40] bg-[#07090f] px-3 text-sm text-white"
+              />
+            </label>
+            <label className="block text-xs text-slate-300 md:col-span-5">
+              Permission Preset
+              <select
+                value={preset}
+                onChange={(e) => setPreset(e.target.value as "operator" | "developer" | "viewer")}
+                className="mt-1 h-9 w-full cursor-pointer rounded-lg border border-[#272d40] bg-[#07090f] px-3 text-xs text-white"
+              >
+                <option value="operator">{SUBUSER_PRESETS.operator.label}</option>
+                <option value="developer">{SUBUSER_PRESETS.developer.label}</option>
+                <option value="viewer">{SUBUSER_PRESETS.viewer.label}</option>
+              </select>
+            </label>
+            <div className="flex items-end md:col-span-2">
+              <Button type="submit" variant="teal" size="sm" className="h-9 w-full" disabled={submitting}>
+                {submitting ? "Inviting…" : "Send Invite"}
+              </Button>
             </div>
-          ))}
+          </form>
+        </Panel>
+      )}
+
+      {loading && !subusers ? (
+        <Panel className="flex items-center justify-center gap-2 py-8 text-sm text-slate-400">
+          <Loader2 className="h-4 w-4 animate-spin text-teal-300" aria-hidden="true" />
+          <span>Loading subusers…</span>
+        </Panel>
+      ) : !subusers ? (
+        <Panel>
+          <p className="text-center text-sm text-slate-400">
+            Subuser list unavailable for this API key (requires <code className="font-mono text-slate-300">user.read</code>).
+          </p>
+        </Panel>
+      ) : subusers.length === 0 ? (
+        <Panel className="py-10 text-center">
+          <Users className="mx-auto h-7 w-7 text-slate-500" aria-hidden="true" />
+          <p className="mt-2 text-sm text-slate-300">No subusers added yet</p>
+          <p className="mt-0.5 text-xs text-slate-500">Click Invite user to share access with a teammate.</p>
+        </Panel>
+      ) : (
+        <div className="overflow-hidden rounded-xl border border-[#23283b] bg-[#0e111a]/90 backdrop-blur-md">
+          <div className="divide-y divide-[#1c2030]">
+            {subusers.map(({ attributes: u }) => (
+              <div key={u.uuid} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="truncate font-semibold text-white">{u.email}</span>
+                    <Badge tone={u["2fa_enabled"] ? "green" : "amber"}>
+                      {u["2fa_enabled"] ? "2FA On" : "No 2FA"}
+                    </Badge>
+                  </div>
+                  <p className="mt-0.5 text-xs text-slate-400">
+                    @{u.username} · {u.permissions.length} permission{u.permissions.length === 1 ? "" : "s"}
+                  </p>
+                </div>
+                {canManage && (
+                  <Button
+                    type="button"
+                    variant="danger"
+                    size="sm"
+                    onClick={() => void handleRemove(u.uuid, u.email)}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Remove</span>
+                  </Button>
+                )}
+              </div>
+            ))}
+          </div>
         </div>
       )}
     </div>

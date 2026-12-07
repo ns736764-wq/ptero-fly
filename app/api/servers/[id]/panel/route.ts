@@ -104,7 +104,12 @@ export async function GET(
 
     if (view === "activity") {
       const data = await clientApi(server, "/activity");
-      return NextResponse.json({ items: data?.data || [] });
+      return NextResponse.json({ items: data?.data || null });
+    }
+
+    if (view === "subusers") {
+      const data = await clientApi(server, "/users");
+      return NextResponse.json({ subusers: data?.data || null });
     }
 
     if (view === "backupDownload") {
@@ -148,6 +153,11 @@ export async function POST(
       deleteBackup: "backups.create",
       updateVariable: "users.manage",
       renameServer: "users.manage",
+      setDockerImage: "users.manage",
+      reinstallServer: "users.manage",
+      createSubuser: "users.manage",
+      updateSubuser: "users.manage",
+      deleteSubuser: "users.manage",
       createAllocation: "users.manage",
       setPrimaryAllocation: "users.manage",
       createSchedule: "users.manage",
@@ -272,6 +282,52 @@ export async function POST(
         const description = String(body.description || "").trim().slice(0, 300);
         if (!name) return NextResponse.json({ error: "Server name required" }, { status: 400 });
         await clientApiRequest(server, "POST", "/settings/rename", { name, description });
+        return NextResponse.json({ ok: true });
+      }
+      case "setDockerImage": {
+        const dockerImage = String(body.dockerImage || "").trim();
+        if (!dockerImage) return NextResponse.json({ error: "Docker image required" }, { status: 400 });
+        await clientApiRequest(server, "PUT", "/settings/docker-image", { docker_image: dockerImage });
+        return NextResponse.json({ ok: true });
+      }
+      case "reinstallServer": {
+        await clientApiRequest(server, "POST", "/settings/reinstall", {});
+        return NextResponse.json({ ok: true });
+      }
+      case "createSubuser": {
+        const email = String(body.email || "").trim();
+        const permissions = Array.isArray(body.permissions)
+          ? body.permissions.map((p) => String(p).trim()).filter(Boolean)
+          : [];
+        if (!email || !email.includes("@")) {
+          return NextResponse.json({ error: "Valid email required" }, { status: 400 });
+        }
+        if (permissions.length === 0) {
+          return NextResponse.json({ error: "Select at least one permission" }, { status: 400 });
+        }
+        const data = await clientApiRequest(server, "POST", "/users", { email, permissions });
+        return NextResponse.json({ ok: true, subuser: data });
+      }
+      case "updateSubuser": {
+        const uuid = String(body.uuid || "").trim();
+        const permissions = Array.isArray(body.permissions)
+          ? body.permissions.map((p) => String(p).trim()).filter(Boolean)
+          : [];
+        if (!/^[a-zA-Z0-9-]+$/.test(uuid)) {
+          return NextResponse.json({ error: "Invalid subuser ID" }, { status: 400 });
+        }
+        if (permissions.length === 0) {
+          return NextResponse.json({ error: "Select at least one permission" }, { status: 400 });
+        }
+        const data = await clientApiRequest(server, "POST", `/users/${uuid}`, { permissions });
+        return NextResponse.json({ ok: true, subuser: data });
+      }
+      case "deleteSubuser": {
+        const uuid = String(body.uuid || "").trim();
+        if (!/^[a-zA-Z0-9-]+$/.test(uuid)) {
+          return NextResponse.json({ error: "Invalid subuser ID" }, { status: 400 });
+        }
+        await clientApiRequest(server, "DELETE", `/users/${uuid}`);
         return NextResponse.json({ ok: true });
       }
       case "createAllocation": {
