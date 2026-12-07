@@ -166,7 +166,7 @@ export function AuthCard({ initialMode = "signin" }: { initialMode?: "signin" | 
       <p className="mt-1 text-xs text-slate-400">
         {mode === "signin"
           ? "Pterodactyl Client API keys remain encrypted on the server and are never exposed to the browser."
-          : "Create a free Ptero-Fly account, then optionally turn on TOTP Authenticator 2FA inside your workspace."}
+          : "Create a free Sky-Panel account, then optionally turn on TOTP Authenticator 2FA inside your workspace."}
       </p>
 
       {errorEntries.length > 0 && (

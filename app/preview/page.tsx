@@ -33,11 +33,11 @@ const sampleServer: Server = {
   panel: "https://panel.example.org",
   identifier: "d8ece067",
   token: "preview",
-  address: "play.ptero-fly.net:25513",
+  address: "play.sky-panel.net:25513",
   plan: "Gold 8 GB NVMe",
   renewal: "Monthly · Auto-renew",
   version: "Paper 1.21.4",
-  sftp: "sftp.ptero-fly.net:2022",
+  sftp: "sftp.sky-panel.net:2022",
 };
 
 const sampleMeta: ServerMeta = {
@@ -49,7 +49,7 @@ const sampleMeta: ServerMeta = {
     invocation: "java -Xms128M -XX:MaxRAMPercentage=95.0 -Dterminal.jline=false -Dterminal.ansi=true -jar server.jar",
     is_suspended: false,
     is_installing: false,
-    sftp_details: { ip: "sftp.ptero-fly.net", port: 2022 },
+    sftp_details: { ip: "sftp.sky-panel.net", port: 2022 },
     limits: { memory: 8192, swap: 0, disk: 30720, io: 500, cpu: 200, threads: "0-3", oom_disabled: true },
     feature_limits: { databases: 2, allocations: 2, backups: 5 },
   },
@@ -130,8 +130,8 @@ const sampleBackups: ProviderItem[] = [
 ];
 
 const sampleAllocations: AllocationItem[] = [
-  { attributes: { id: 1, ip: "play.ptero-fly.net", port: 25513, notes: "Primary Java Edition endpoint", is_default: true } },
-  { attributes: { id: 2, ip: "play.ptero-fly.net", port: 25514, notes: "Voice Chat / Geyser UDP", is_default: false } },
+  { attributes: { id: 1, ip: "play.sky-panel.net", port: 25513, notes: "Primary Java Edition endpoint", is_default: true } },
+  { attributes: { id: 2, ip: "play.sky-panel.net", port: 25514, notes: "Voice Chat / Geyser UDP", is_default: false } },
 ];
 
 const sampleStartup: StartupData = {

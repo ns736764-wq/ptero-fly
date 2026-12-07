@@ -120,7 +120,7 @@ export function MfaChallengeCard({ userEmail }: { userEmail?: string }) {
 }
 
 /**
- * Compact header/toolbar control + native dialog for managing Supabase TOTP 2FA on the Ptero-Fly account.
+ * Compact header/toolbar control + native dialog for managing Supabase TOTP 2FA on the Sky-Panel account.
  */
 export function WorkspaceAuthenticatorButton() {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
@@ -160,7 +160,7 @@ export function WorkspaceAuthenticatorButton() {
       const supabase = createClient();
       const { data, error } = await supabase.auth.mfa.enroll({
         factorType: "totp",
-        friendlyName: "Ptero-Fly Authenticator",
+        friendlyName: "Sky-Panel Authenticator",
       });
       if (error || !data) {
         setMsg({ text: error?.message || "Could not start authenticator enrollment.", tone: "err" });
@@ -278,7 +278,7 @@ export function WorkspaceAuthenticatorButton() {
         </div>
 
         <p className="mt-3 text-xs text-slate-400">
-          Protect your Ptero-Fly login (Email &amp; Google OAuth) with a TOTP authenticator app via Supabase MFA.
+          Protect your Sky-Panel login (Email &amp; Google OAuth) with a TOTP authenticator app via Supabase MFA.
         </p>
 
         {msg && (

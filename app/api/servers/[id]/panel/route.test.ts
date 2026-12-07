@@ -173,7 +173,7 @@ it("validates pullFile URLs and supports SSH key add/remove under account ops", 
   });
 });
 
-it("disallows API key creation/deletion on Ptero-Fly and supports 2FA + SSH fallbacks", async () => {
+it("disallows API key creation/deletion on Sky-Panel and supports 2FA + SSH fallbacks", async () => {
   hosting.access.mockResolvedValue({ server: { token: "test" }, role: "owner", userId: "customer" });
 
   for (const op of ["createApiKey", "deleteApiKey"]) {

@@ -13,7 +13,7 @@ async function requestOrigin(): Promise<string> {
   if (/^[a-zA-Z0-9.-]+(:\d+)?$/.test(host)) {
     return `${proto}://${host}`;
   }
-  return process.env.NEXT_PUBLIC_SITE_URL || "https://ptero-fly.vercel.app";
+  return process.env.NEXT_PUBLIC_SITE_URL || "https://sky-panel.vercel.app";
 }
 
 export async function login(form: FormData) {

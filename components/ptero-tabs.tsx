@@ -2517,7 +2517,7 @@ export function InteractiveSettingsTab({
         <Panel>
           <h2 className="text-base font-semibold text-white">Workspace Connection</h2>
           <p className="mt-2 text-xs leading-relaxed text-slate-400">
-            Disconnect this server from your Ptero-fly workspace without modifying or deleting anything on your Pterodactyl host.
+            Disconnect this server from your Sky-Panel workspace without modifying or deleting anything on your Pterodactyl host.
           </p>
           <form action={disconnectServer} className="mt-4">
             <input type="hidden" name="id" value={server.id} />

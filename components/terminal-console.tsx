@@ -265,7 +265,7 @@ export function TerminalConsole({
     setLogs((prev) => [
       ...prev,
       `> ${trimmed}`,
-      `[Ptero-fly Preview]: Dispatched "${trimmed}" (connect a live Pterodactyl key to run on your server).`,
+      `[Sky-Panel Preview]: Dispatched "${trimmed}" (connect a live Pterodactyl key to run on your server).`,
     ]);
     setCommandInput("");
   }
@@ -377,7 +377,7 @@ export function TerminalConsole({
             {logs.map((line, i) => {
               const isPrompt = line.startsWith(">");
               const isWarn = /warn|error|exception/i.test(line);
-              const isInfo = /\[.*INFO\]:|\[Ptero-fly/i.test(line);
+              const isInfo = /\[.*INFO\]:|\[Sky-Panel/i.test(line);
               return (
                 <div
                   key={`${i}-${line.slice(0, 12)}`}

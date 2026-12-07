@@ -99,7 +99,7 @@ export default async function Home({
               <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-orange-500/40 bg-orange-500/15 text-orange-300">
                 <Gamepad2 className="h-4 w-4" aria-hidden="true" />
               </span>
-              <span className="text-sm font-bold tracking-wide text-white">PTERO-FLY</span>
+              <span className="text-sm font-bold tracking-wide text-white">SKY-PANEL</span>
             </Link>
 
             <Link
@@ -133,7 +133,7 @@ export default async function Home({
               <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-orange-500/40 bg-orange-500/15 text-orange-300">
                 <Gamepad2 className="h-4 w-4" aria-hidden="true" />
               </span>
-              <span className="text-sm font-bold tracking-wide text-white">PTERO-FLY</span>
+              <span className="text-sm font-bold tracking-wide text-white">SKY-PANEL</span>
             </Link>
           </div>
         </header>

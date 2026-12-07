@@ -357,7 +357,7 @@ export function AddServerPanel({
               <em>API Credentials</em>.
             </li>
             <li>
-              <strong className="text-white">3. Create Key:</strong> Give it a description (e.g. <em>Ptero-fly</em>), leave Allowed IPs blank, click <em>Create</em>, and paste the{" "}
+              <strong className="text-white">3. Create Key:</strong> Give it a description (e.g. <em>Sky-Panel</em>), leave Allowed IPs blank, click <em>Create</em>, and paste the{" "}
               <code className="font-mono text-orange-300">ptlc_...</code> key here.
             </li>
           </ol>
@@ -1474,8 +1474,8 @@ export function ActivityTab({ items }: { items?: ActivityItem[] | null }) {
 
 export function DatabasesPreviewTab() {
   const sample = [
-    { name: "s4_luckperms", host: "db1.ptero-fly.net:3306", user: "u4_k92mPx", remote: "%", max: 10 },
-    { name: "s4_coreprotect", host: "db1.ptero-fly.net:3306", user: "u4_q18zLt", remote: "127.0.0.1", max: 5 },
+    { name: "s4_luckperms", host: "db1.sky-panel.net:3306", user: "u4_k92mPx", remote: "%", max: 10 },
+    { name: "s4_coreprotect", host: "db1.sky-panel.net:3306", user: "u4_q18zLt", remote: "127.0.0.1", max: 5 },
   ];
   return (
     <Panel>

@@ -197,7 +197,7 @@ export function PteroWorkspace({
   const [streamMode, setStreamMode] = useState<"connecting" | "websocket" | "poll" | "paused">("connecting");
   const [autoLive, setAutoLive] = useState(true);
   const [logs, setLogs] = useState<string[]>([
-    `[Ptero-fly]: Streaming console & live telemetry for ${activeServer.name} (#${activeServer.identifier})…`,
+    `[Sky-Panel]: Streaming console & live telemetry for ${activeServer.name} (#${activeServer.identifier})…`,
   ]);
   const [commandInput, setCommandInput] = useState("");
   const [cmdHistory, setCmdHistory] = useState<string[]>([]);
@@ -888,7 +888,7 @@ export function PteroWorkspace({
             <Gamepad2 className="h-4 w-4" aria-hidden="true" />
           </span>
           <div className="min-w-0">
-            <span className="block truncate text-sm font-bold tracking-wide text-white">PTERO-FLY</span>
+            <span className="block truncate text-sm font-bold tracking-wide text-white">SKY-PANEL</span>
             <span className="block text-[10px] font-medium uppercase tracking-widest text-slate-400">
               Minecraft Panel
             </span>
@@ -984,7 +984,7 @@ export function PteroWorkspace({
                 )}
               </>
             ) : (
-              <span className="text-sm font-bold tracking-wide text-white">PTERO-FLY</span>
+              <span className="text-sm font-bold tracking-wide text-white">SKY-PANEL</span>
             )}
           </div>
 
@@ -1251,7 +1251,7 @@ export function PteroWorkspace({
                       <span className="h-2.5 w-2.5 rounded-full bg-amber-400/80" aria-hidden="true" />
                       <span className="h-2.5 w-2.5 rounded-full bg-emerald-400/80" aria-hidden="true" />
                       <span className="ml-2 font-mono text-xs text-slate-400">
-                        container@ptero-fly ~ {displayedMode === "websocket" ? "live console stream" : "console"}
+                        container@sky-panel ~ {displayedMode === "websocket" ? "live console stream" : "console"}
                       </span>
                     </div>
                     <div className="flex flex-wrap items-center gap-3">

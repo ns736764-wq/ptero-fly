@@ -42,11 +42,11 @@ export default function OpenGraphImage() {
               color: "#fdba74",
             }}
           >
-            P
+            S
           </div>
           <div style={{ display: "flex", flexDirection: "column" }}>
             <span style={{ fontSize: "28px", fontWeight: 700, letterSpacing: "0.06em", color: "#ffffff" }}>
-              PTERO-FLY
+              SKY-PANEL
             </span>
             <span style={{ fontSize: "14px", letterSpacing: "0.18em", color: "#94a3b8" }}>
               MINECRAFT SERVER WORKSPACE

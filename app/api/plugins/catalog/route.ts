@@ -171,7 +171,7 @@ export async function GET(request: Request) {
   try {
     if (action === "game_versions") {
       const res = await fetch("https://api.modrinth.com/v2/tag/game_version", {
-        headers: { "User-Agent": "Ptero-fly/1.0 (https://ptero-fly.vercel.app)" },
+        headers: { "User-Agent": "Sky-Panel/1.0 (https://sky-panel.vercel.app)" },
         signal: AbortSignal.timeout(8000),
         next: { revalidate: 120 },
       });
@@ -202,7 +202,7 @@ export async function GET(request: Request) {
 
       if (source === "modrinth") {
         const res = await fetch(`https://api.modrinth.com/v2/project/${encodeURIComponent(projectId)}`, {
-          headers: { "User-Agent": "Ptero-fly/1.0 (https://ptero-fly.vercel.app)" },
+          headers: { "User-Agent": "Sky-Panel/1.0 (https://sky-panel.vercel.app)" },
           signal: AbortSignal.timeout(8000),
           cache: "no-store",
         });
@@ -243,7 +243,7 @@ export async function GET(request: Request) {
 
       if (source === "hangar") {
         const res = await fetch(`https://hangar.papermc.io/api/v1/projects/${encodeURIComponent(projectId)}`, {
-          headers: { Accept: "application/json", "User-Agent": "Ptero-fly/1.0" },
+          headers: { Accept: "application/json", "User-Agent": "Sky-Panel/1.0" },
           signal: AbortSignal.timeout(8000),
           cache: "no-store",
         });
@@ -343,7 +343,7 @@ export async function GET(request: Request) {
         const res = await fetch(
           `https://api.modrinth.com/v2/project/${encodeURIComponent(projectId)}/version${qs ? `?${qs}` : ""}`,
           {
-            headers: { "User-Agent": "Ptero-fly/1.0 (https://ptero-fly.vercel.app)" },
+            headers: { "User-Agent": "Sky-Panel/1.0 (https://sky-panel.vercel.app)" },
             signal: AbortSignal.timeout(8000),
             cache: "no-store",
           }
@@ -381,7 +381,7 @@ export async function GET(request: Request) {
         const res = await fetch(
           `https://hangar.papermc.io/api/v1/projects/${encodeURIComponent(projectId)}/versions?${hangarParams.toString()}`,
           {
-            headers: { Accept: "application/json", "User-Agent": "Ptero-fly/1.0" },
+            headers: { Accept: "application/json", "User-Agent": "Sky-Panel/1.0" },
             signal: AbortSignal.timeout(8000),
             cache: "no-store",
           }
@@ -489,7 +489,7 @@ export async function GET(request: Request) {
       if (query) params.set("query", query);
 
       const res = await fetch(`https://api.modrinth.com/v2/search?${params.toString()}`, {
-        headers: { "User-Agent": "Ptero-fly/1.0 (https://ptero-fly.vercel.app)" },
+        headers: { "User-Agent": "Sky-Panel/1.0 (https://sky-panel.vercel.app)" },
         signal: AbortSignal.timeout(8000),
         cache: "no-store",
       });
@@ -528,7 +528,7 @@ export async function GET(request: Request) {
       if (gameVersion) hangarParams.set("version", gameVersion);
 
       const res = await fetch(`https://hangar.papermc.io/api/v1/projects?${hangarParams.toString()}`, {
-        headers: { Accept: "application/json", "User-Agent": "Ptero-fly/1.0" },
+        headers: { Accept: "application/json", "User-Agent": "Sky-Panel/1.0" },
         signal: AbortSignal.timeout(8000),
         cache: "no-store",
       });

@@ -1,4 +1,4 @@
-# Ptero-fly
+# Sky-Panel
 
 Authenticated Minecraft hosting workspace for existing purchases. Run with Node 22 and `npm ci && npm run dev`. For a production build use `npm run build && npm start`.
 

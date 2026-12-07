@@ -78,7 +78,7 @@ const iconMap: Record<NavTabId, ReactNode> = {
 };
 
 export function PanelShell({
-  brandTitle = "PTERO-FLY",
+  brandTitle = "SKY-PANEL",
   serverName,
   role,
   userEmail,
