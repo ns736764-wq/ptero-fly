@@ -20,9 +20,10 @@ it.each([
   ["overview", "server.view"], ["bootstrap", "server.view"], ["schedules", "server.view"], ["scheduleDetails", "server.view"],
   ["activity", "server.view"], ["network", "server.view"], ["logs", "console.view"],
   ["files", "files.view"], ["fileContent", "files.view"], ["plugins", "files.view"],
+  ["players", "files.view"], ["motd", "files.view"], ["serverIcon", "files.view"],
   ["backups", "backups.view"], ["backupDownload", "backups.view"], ["backupDetails", "backups.view"],
   ["startup", "users.manage"], ["subusers", "users.manage"], ["permissions", "users.manage"],
-  ["account", "users.manage"], ["twoFactorSetup", "users.manage"],
+  ["account", "users.manage"], ["twoFactorSetup", "users.manage"], ["versionCatalog", "users.manage"],
 ])("authorizes %s before retrieving provider data", async (view, permission) => {
   hosting.access.mockRejectedValue(new Error("Access denied"));
   expect((await GET(new Request(url + "?view=" + view), context)).status).toBe(403);
@@ -214,5 +215,107 @@ it("disallows API key creation/deletion on Ptero-Fly and supports 2FA + SSH fall
     expect.anything(),
     "DELETE",
     "/account/ssh-keys/AbCdEf123456"
+  );
+});
+
+it("handles playerCommand, saveMotd, uploadServerIcon, and installServerJar", async () => {
+  hosting.access.mockResolvedValue({ server: { token: "test" }, role: "owner", userId: "customer" });
+
+  // playerCommand rejects invalid username
+  const badPlayer = await POST(
+    new Request(url, { method: "POST", body: JSON.stringify({ op: "playerCommand", action: "kick", target: "bad name!" }) }),
+    context
+  );
+  expect(badPlayer.status).toBe(400);
+
+  // playerCommand sends formatted console command
+  hosting.clientApiRequest.mockResolvedValueOnce(null);
+  const kickRes = await POST(
+    new Request(url, {
+      method: "POST",
+      body: JSON.stringify({ op: "playerCommand", action: "kick", target: "Steve", reason: "AFK" }),
+    }),
+    context
+  );
+  expect(kickRes.status).toBe(200);
+  expect(hosting.clientApiRequest).toHaveBeenCalledWith(expect.anything(), "POST", "/command", {
+    command: "kick Steve AFK",
+  });
+
+  // saveMotd updates motd= line in server.properties
+  hosting.clientApiText.mockResolvedValueOnce("max-players=20\nmotd=Old\ndifficulty=normal");
+  hosting.clientApiRequest.mockResolvedValueOnce(null);
+  const motdRes = await POST(
+    new Request(url, { method: "POST", body: JSON.stringify({ op: "saveMotd", motd: "§bWelcome" }) }),
+    context
+  );
+  expect(motdRes.status).toBe(200);
+  expect(hosting.clientApiRequest).toHaveBeenCalledWith(
+    expect.anything(),
+    "POST",
+    "/files/write?file=%2Fserver.properties",
+    "max-players=20\nmotd=§bWelcome\ndifficulty=normal",
+    "text/plain"
+  );
+
+  // uploadServerIcon rejects non-64x64 PNG
+  const badPng = Buffer.alloc(32);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(badPng, 0);
+  badPng.writeUInt32BE(32, 16);
+  badPng.writeUInt32BE(32, 20);
+  const badIconRes = await POST(
+    new Request(url, { method: "POST", body: JSON.stringify({ op: "uploadServerIcon", pngBase64: badPng.toString("base64") }) }),
+    context
+  );
+  expect(badIconRes.status).toBe(400);
+
+  // uploadServerIcon uploads valid 64x64 PNG to Wings signed URL
+  const goodPng = Buffer.alloc(32);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(goodPng, 0);
+  goodPng.writeUInt32BE(64, 16);
+  goodPng.writeUInt32BE(64, 20);
+  hosting.clientApi.mockResolvedValueOnce({ attributes: { url: "https://node.example/upload/token" } });
+  const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response("ok", { status: 200 }));
+  const okIconRes = await POST(
+    new Request(url, {
+      method: "POST",
+      body: JSON.stringify({ op: "uploadServerIcon", pngBase64: `data:image/png;base64,${goodPng.toString("base64")}` }),
+    }),
+    context
+  );
+  expect(okIconRes.status).toBe(200);
+  expect(fetchSpy).toHaveBeenCalledWith(
+    "https://node.example/upload/token?directory=%2F",
+    expect.objectContaining({ method: "POST" })
+  );
+  fetchSpy.mockRestore();
+
+  // installServerJar pulls jar into /server.jar
+  hosting.clientApiRequest.mockResolvedValueOnce(null);
+  const jarRes = await POST(
+    new Request(url, {
+      method: "POST",
+      body: JSON.stringify({
+        op: "installServerJar",
+        url: "https://api.papermc.io/v2/projects/paper/versions/1.21.4/builds/1/downloads/paper-1.21.4-1.jar",
+        filename: "server.jar",
+      }),
+    }),
+    context
+  );
+  expect(jarRes.status).toBe(200);
+  expect(hosting.clientApiRequest).toHaveBeenCalledWith(
+    expect.anything(),
+    "POST",
+    "/files/pull",
+    {
+      url: "https://api.papermc.io/v2/projects/paper/versions/1.21.4/builds/1/downloads/paper-1.21.4-1.jar",
+      directory: "/",
+      filename: "server.jar",
+      use_header: false,
+      foreground: true,
+    },
+    "application/json",
+    30000
   );
 });

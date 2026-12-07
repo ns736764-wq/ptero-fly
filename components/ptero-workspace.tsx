@@ -19,11 +19,14 @@ import {
   Globe,
   HardDrive,
   Home,
+  Image as ImageIcon,
   KeyRound,
+  Layers,
   LogOut,
   MemoryStick,
   Network,
   Package,
+  Palette,
   Pause,
   Play,
   Plus,
@@ -37,6 +40,7 @@ import {
   Sliders,
   Square,
   Terminal,
+  UserCheck,
   Users,
   Wifi,
 } from "lucide-react";
@@ -44,6 +48,7 @@ import { logout } from "@/app/actions";
 import { rolePermissions } from "@/lib/permissions";
 import { type AccountSnapshot } from "./account-tab";
 import { CopyButton } from "./copy-button";
+import { type PlayersSnapshot } from "./minecraft-tools-tabs";
 import { WorkspaceAuthenticatorButton } from "./mfa-security";
 import { type NavTabId } from "./panel-shell";
 import type { SafeServer } from "./ptero-tabs";
@@ -79,6 +84,18 @@ const InteractiveActivityTab = dynamic(() => import("./ptero-tabs").then((m) => 
 const InteractiveSubusersTab = dynamic(() => import("./ptero-tabs").then((m) => m.InteractiveSubusersTab));
 const InteractiveDatabasesTab = dynamic(() => import("./ptero-tabs").then((m) => m.InteractiveDatabasesTab));
 const InteractiveAccountTab = dynamic(() => import("./account-tab").then((m) => m.InteractiveAccountTab));
+const InteractivePlayersTab = dynamic(() =>
+  import("./minecraft-tools-tabs").then((m) => m.InteractivePlayersTab)
+);
+const InteractiveMotdTab = dynamic(() =>
+  import("./minecraft-tools-tabs").then((m) => m.InteractiveMotdTab)
+);
+const InteractiveIconTab = dynamic(() =>
+  import("./minecraft-tools-tabs").then((m) => m.InteractiveIconTab)
+);
+const InteractiveVersionsTab = dynamic(() =>
+  import("./minecraft-tools-tabs").then((m) => m.InteractiveVersionsTab)
+);
 
 function stripAnsi(input: string) {
   return input.replace(/\x1b\[[0-9;]*[a-zA-Z]/g, "").replace(/\r/g, "");
@@ -111,8 +128,12 @@ const navIconMap: Record<NavTabId, React.ReactNode> = {
   home: <Home className="h-4 w-4" aria-hidden="true" />,
   terminal: <Terminal className="h-4 w-4" aria-hidden="true" />,
   status: <ServerCog className="h-4 w-4" aria-hidden="true" />,
+  players: <UserCheck className="h-4 w-4" aria-hidden="true" />,
   files: <Folder className="h-4 w-4" aria-hidden="true" />,
   plugins: <Package className="h-4 w-4" aria-hidden="true" />,
+  motd: <Palette className="h-4 w-4" aria-hidden="true" />,
+  icon: <ImageIcon className="h-4 w-4" aria-hidden="true" />,
+  versions: <Layers className="h-4 w-4" aria-hidden="true" />,
   schedules: <CalendarClock className="h-4 w-4" aria-hidden="true" />,
   users: <Users className="h-4 w-4" aria-hidden="true" />,
   backups: <Archive className="h-4 w-4" aria-hidden="true" />,
@@ -129,8 +150,12 @@ const navLabels: Record<NavTabId, string> = {
   home: "Home",
   terminal: "Terminal",
   status: "System Status",
+  players: "Players",
   files: "Files",
   plugins: "Plugins",
+  motd: "MOTD Maker",
+  icon: "Server Icon",
+  versions: "Versions",
   schedules: "Schedules",
   users: "Subusers",
   backups: "Backups",
@@ -193,6 +218,9 @@ export function PteroWorkspace({
   const [subusers, setSubusers] = useState<SubuserItem[] | null>(null);
   const [databases, setDatabases] = useState<DatabaseItem[] | null>(null);
   const [accountData, setAccountData] = useState<AccountSnapshot | null>(null);
+  const [playersData, setPlayersData] = useState<PlayersSnapshot | null>(null);
+  const [motdData, setMotdData] = useState<{ motd: string; serverName?: string; maxPlayers?: number } | null>(null);
+  const [iconMeta, setIconMeta] = useState<{ exists: boolean; size: number | null } | null>(null);
   const [accountActivityPage, setAccountActivityPage] = useState(1);
   const [activityPage, setActivityPage] = useState(1);
   const [activityTotalPages, setActivityTotalPages] = useState(1);
@@ -225,9 +253,9 @@ export function PteroWorkspace({
     "terminal",
     "status",
     ...(activeServer.hasToken
-      ? (["files", "plugins", "schedules", "backups", "network"] as NavTabId[])
+      ? (["players", "files", "plugins", "motd", "icon", "schedules", "backups", "network"] as NavTabId[])
       : []),
-    ...(activeServer.hasToken && canManage ? (["databases", "startup", "users", "account"] as NavTabId[]) : []),
+    ...(activeServer.hasToken && canManage ? (["versions", "databases", "startup", "users", "account"] as NavTabId[]) : []),
     "settings",
     ...(activeServer.hasToken ? (["activity"] as NavTabId[]) : []),
   ];
@@ -346,6 +374,34 @@ export function PteroWorkspace({
             });
           }
         });
+      } else if (next === "players" && playersData === null) {
+        void fetchTabView("players").then((d) => {
+          if (d) setPlayersData(d as PlayersSnapshot);
+        });
+      } else if (next === "motd" && motdData === null) {
+        void fetchTabView("motd").then((d) => {
+          if (d && typeof d.motd === "string") {
+            setMotdData({ motd: d.motd, serverName: d.serverName, maxPlayers: d.maxPlayers });
+          }
+        });
+      } else if (next === "icon" && iconMeta === null) {
+        void fetchTabView("serverIcon").then((d) => {
+          if (d) setIconMeta({ exists: Boolean(d.exists), size: typeof d.size === "number" ? d.size : null });
+        });
+      } else if (next === "versions" && canManage) {
+        if (startup === null) {
+          void fetchTabView("startup").then((d) => {
+            if (d?.startup) {
+              setStartup(d.startup);
+              saveSnapshot({ startup: d.startup });
+            }
+          });
+        }
+        if (files === null) {
+          void fetchTabView("files", "&dir=%2F").then((d) => {
+            if (d?.items) setFiles(d.items);
+          });
+        }
       }
     },
     [
@@ -362,6 +418,9 @@ export function PteroWorkspace({
       dir,
       fetchTabView,
       files,
+      iconMeta,
+      motdData,
+      playersData,
       plugins,
       saveSnapshot,
       schedules,
@@ -1592,6 +1651,77 @@ export function PteroWorkspace({
                       errors: d.errors,
                     });
                   }
+                });
+              }}
+              onPost={postPanelOp}
+            />
+          )}
+
+          {activeTab === "players" && (
+            <InteractivePlayersTab
+              data={playersData}
+              loading={tabLoading}
+              canCommand={perms.includes("console.send")}
+              onRefresh={(scan = false) => {
+                void fetchTabView("players", scan ? "&scan=1" : "").then((d) => {
+                  if (d) setPlayersData(d as PlayersSnapshot);
+                });
+              }}
+              onPost={postPanelOp}
+            />
+          )}
+
+          {activeTab === "motd" && (
+            <InteractiveMotdTab
+              serverId={activeServer.id}
+              serverName={motdData?.serverName ?? activeServer.name}
+              initialMotd={motdData?.motd ?? ""}
+              maxPlayers={motdData?.maxPlayers ?? 20}
+              loading={tabLoading}
+              canEdit={canEditFiles}
+              onRefresh={() => {
+                void fetchTabView("motd").then((d) => {
+                  if (d && typeof d.motd === "string") {
+                    setMotdData({ motd: d.motd, serverName: d.serverName, maxPlayers: d.maxPlayers });
+                  }
+                });
+              }}
+              onPost={postPanelOp}
+            />
+          )}
+
+          {activeTab === "icon" && (
+            <InteractiveIconTab
+              serverId={activeServer.id}
+              exists={iconMeta?.exists ?? false}
+              iconSize={iconMeta?.size ?? null}
+              loading={tabLoading}
+              canEdit={canEditFiles}
+              onRefresh={() => {
+                void fetchTabView("serverIcon").then((d) => {
+                  if (d) setIconMeta({ exists: Boolean(d.exists), size: typeof d.size === "number" ? d.size : null });
+                });
+              }}
+              onPost={postPanelOp}
+            />
+          )}
+
+          {activeTab === "versions" && (
+            <InteractiveVersionsTab
+              serverId={activeServer.id}
+              startup={startup}
+              rootFiles={files}
+              loading={tabLoading}
+              canManage={canManage}
+              onRefresh={() => {
+                void fetchTabView("startup").then((d) => {
+                  if (d?.startup) {
+                    setStartup(d.startup);
+                    saveSnapshot({ startup: d.startup });
+                  }
+                });
+                void fetchTabView("files", "&dir=%2F").then((d) => {
+                  if (d?.items) setFiles(d.items);
                 });
               }}
               onPost={postPanelOp}

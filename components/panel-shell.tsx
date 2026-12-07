@@ -9,15 +9,19 @@ import {
   Folder,
   Gamepad2,
   Home,
+  Image as ImageIcon,
   KeyRound,
+  Layers,
   LogOut,
   Network,
   Package,
+  Palette,
   PlusCircle,
   ServerCog,
   Settings,
   Sliders,
   Terminal,
+  UserCheck,
   Users,
 } from "lucide-react";
 import { logout } from "@/app/actions";
@@ -28,8 +32,12 @@ export type NavTabId =
   | "home"
   | "terminal"
   | "status"
+  | "players"
   | "files"
   | "plugins"
+  | "motd"
+  | "icon"
+  | "versions"
   | "schedules"
   | "users"
   | "backups"
@@ -51,8 +59,12 @@ const iconMap: Record<NavTabId, ReactNode> = {
   home: <Home className="h-4 w-4" aria-hidden="true" />,
   terminal: <Terminal className="h-4 w-4" aria-hidden="true" />,
   status: <ServerCog className="h-4 w-4" aria-hidden="true" />,
+  players: <UserCheck className="h-4 w-4" aria-hidden="true" />,
   files: <Folder className="h-4 w-4" aria-hidden="true" />,
   plugins: <Package className="h-4 w-4" aria-hidden="true" />,
+  motd: <Palette className="h-4 w-4" aria-hidden="true" />,
+  icon: <ImageIcon className="h-4 w-4" aria-hidden="true" />,
+  versions: <Layers className="h-4 w-4" aria-hidden="true" />,
   schedules: <CalendarClock className="h-4 w-4" aria-hidden="true" />,
   users: <Users className="h-4 w-4" aria-hidden="true" />,
   backups: <Archive className="h-4 w-4" aria-hidden="true" />,

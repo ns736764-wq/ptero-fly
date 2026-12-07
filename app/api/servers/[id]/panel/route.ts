@@ -76,6 +76,12 @@ const viewPermissions: Record<string, Permission> = {
   startup: "users.manage",
   account: "users.manage",
   twoFactorSetup: "users.manage",
+  players: "files.view",
+  motd: "files.view",
+  serverIcon: "files.view",
+  serverIconImage: "files.view",
+  fetchRemoteImage: "files.edit",
+  versionCatalog: "users.manage",
 };
 
 function safePath(raw: unknown): string {
@@ -380,6 +386,199 @@ export async function GET(
       return NextResponse.json({ url: data?.attributes?.url || null });
     }
 
+    if (view === "players") {
+      const [wlRes, opsRes, banPlayersRes, banIpsRes, propsRes, logsRes] = await Promise.allSettled([
+        clientApiText(server, "/files/contents?file=%2Fwhitelist.json"),
+        clientApiText(server, "/files/contents?file=%2Fops.json"),
+        clientApiText(server, "/files/contents?file=%2Fbanned-players.json"),
+        clientApiText(server, "/files/contents?file=%2Fbanned-ips.json"),
+        clientApiText(server, "/files/contents?file=%2Fserver.properties"),
+        readLatestConsoleLogs(server, 80),
+      ]);
+      const parseJsonArray = (r: PromiseSettledResult<string | null>) => {
+        if (r.status !== "fulfilled" || !r.value) return [];
+        try {
+          const parsed = JSON.parse(r.value);
+          return Array.isArray(parsed) ? parsed : [];
+        } catch {
+          return [];
+        }
+      };
+      const propsRaw = propsRes.status === "fulfilled" ? propsRes.value || "" : "";
+      const propMatch = (k: string) => {
+        const m = propsRaw.match(new RegExp(`^${k}=(.*)$`, "m"));
+        return m ? m[1].trim() : null;
+      };
+      const logs = logsRes.status === "fulfilled" ? logsRes.value || [] : [];
+      let onlinePlayers: string[] = [];
+      let maxPlayers = Number(propMatch("max-players") || "20") || 20;
+      for (let i = logs.length - 1; i >= 0; i -= 1) {
+        const line = logs[i];
+        const m = line.match(/There are \d+ of a max of (\d+) players online:\s*(.*)$/i);
+        if (m) {
+          maxPlayers = Number(m[1]) || maxPlayers;
+          onlinePlayers = m[2]
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean);
+          break;
+        }
+      }
+      return NextResponse.json({
+        whitelist: parseJsonArray(wlRes),
+        ops: parseJsonArray(opsRes),
+        bannedPlayers: parseJsonArray(banPlayersRes),
+        bannedIps: parseJsonArray(banIpsRes),
+        whitelistEnabled: propMatch("white-list") === "true",
+        onlineMode: propMatch("online-mode") !== "false",
+        maxPlayers,
+        onlinePlayers,
+      });
+    }
+
+    if (view === "motd") {
+      const propsRaw = await clientApiText(server, "/files/contents?file=%2Fserver.properties");
+      if (propsRaw === null) {
+        return NextResponse.json({ error: "server.properties not found on this server" }, { status: 404 });
+      }
+      const getProp = (k: string) => {
+        const m = propsRaw.match(new RegExp(`^${k}=(.*)$`, "m"));
+        return m ? m[1].trim() : "";
+      };
+      return NextResponse.json({
+        motd: getProp("motd"),
+        serverName: getProp("server-name") || server.name,
+        maxPlayers: Number(getProp("max-players") || "20") || 20,
+      });
+    }
+
+    if (view === "serverIcon") {
+      const list = await clientApi(server, "/files/list?directory=%2F");
+      const items = (list?.data || []) as Array<{ attributes?: { name?: string; size?: number; modified_at?: string } }>;
+      const iconEntry = items.find((i) => i.attributes?.name === "server-icon.png");
+      return NextResponse.json({
+        exists: Boolean(iconEntry),
+        size: iconEntry?.attributes?.size ?? null,
+        modifiedAt: iconEntry?.attributes?.modified_at ?? null,
+      });
+    }
+
+    if (view === "serverIconImage") {
+      const data = await clientApi(server, "/files/download?file=%2Fserver-icon.png");
+      const dlUrl = data?.attributes?.url;
+      if (!dlUrl) {
+        return NextResponse.json({ error: "Icon unavailable" }, { status: 404 });
+      }
+      const imgRes = await fetch(dlUrl, { cache: "no-store", signal: AbortSignal.timeout(8000) });
+      if (!imgRes.ok) {
+        return NextResponse.json({ error: "Could not read server icon" }, { status: 404 });
+      }
+      const buf = await imgRes.arrayBuffer();
+      return new NextResponse(buf, {
+        headers: {
+          "Content-Type": "image/png",
+          "Cache-Control": "no-store",
+        },
+      });
+    }
+
+    if (view === "fetchRemoteImage") {
+      const rawUrl = String(url.searchParams.get("imageUrl") || "");
+      const safeUrl = validateRemoteHttpsUrl(rawUrl);
+      const imgRes = await fetch(safeUrl, {
+        cache: "no-store",
+        redirect: "error",
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!imgRes.ok) {
+        return NextResponse.json({ error: "Could not fetch image URL" }, { status: 400 });
+      }
+      const ct = (imgRes.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+      if (!ct.startsWith("image/")) {
+        return NextResponse.json({ error: "URL did not return an image" }, { status: 400 });
+      }
+      const buf = Buffer.from(await imgRes.arrayBuffer());
+      if (buf.length > 2 * 1024 * 1024) {
+        return NextResponse.json({ error: "Remote image exceeds 2 MiB limit" }, { status: 400 });
+      }
+      return NextResponse.json({ dataUrl: `data:${ct};base64,${buf.toString("base64")}` });
+    }
+
+    if (view === "versionCatalog") {
+      const project = String(url.searchParams.get("project") || "paper").toLowerCase();
+      const mcVersion = String(url.searchParams.get("mcVersion") || "").trim();
+      if (!["paper", "purpur", "folia", "velocity", "vanilla"].includes(project)) {
+        return NextResponse.json({ error: "Unsupported server project" }, { status: 400 });
+      }
+      if (project === "vanilla") {
+        const manifestRes = await fetch("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json", {
+          signal: AbortSignal.timeout(8000),
+          next: { revalidate: 300 },
+        });
+        if (!manifestRes.ok) return NextResponse.json({ error: "Mojang manifest unavailable" }, { status: 502 });
+        const manifest = (await manifestRes.json()) as {
+          latest?: { release?: string };
+          versions?: Array<{ id: string; type: string; url: string }>;
+        };
+        const releases = (manifest.versions || []).filter((v) => v.type === "release").slice(0, 40);
+        const chosen = mcVersion ? releases.find((v) => v.id === mcVersion) : releases[0];
+        let downloadUrl: string | null = null;
+        if (chosen?.url) {
+          const metaRes = await fetch(chosen.url, { signal: AbortSignal.timeout(8000) });
+          if (metaRes.ok) {
+            const metaJson = (await metaRes.json()) as { downloads?: { server?: { url?: string } } };
+            downloadUrl = metaJson.downloads?.server?.url || null;
+          }
+        }
+        return NextResponse.json({
+          project,
+          versions: releases.map((v) => v.id),
+          selectedVersion: chosen?.id || null,
+          build: null,
+          downloadUrl,
+        });
+      }
+      if (project === "purpur") {
+        const pRes = await fetch("https://api.purpurmc.org/v2/purpur", {
+          signal: AbortSignal.timeout(8000),
+          next: { revalidate: 300 },
+        });
+        if (!pRes.ok) return NextResponse.json({ error: "Purpur API unavailable" }, { status: 502 });
+        const pData = (await pRes.json()) as { versions?: string[] };
+        const versions = [...(pData.versions || [])].reverse().slice(0, 40);
+        const selectedVersion = mcVersion && versions.includes(mcVersion) ? mcVersion : versions[0] || null;
+        const downloadUrl = selectedVersion ? `https://api.purpurmc.org/v2/purpur/${selectedVersion}/latest/download` : null;
+        return NextResponse.json({ project, versions, selectedVersion, build: "latest", downloadUrl });
+      }
+      const paperRes = await fetch(`https://api.papermc.io/v2/projects/${project}`, {
+        signal: AbortSignal.timeout(8000),
+        next: { revalidate: 300 },
+      });
+      if (!paperRes.ok) return NextResponse.json({ error: "PaperMC API unavailable" }, { status: 502 });
+      const paperData = (await paperRes.json()) as { versions?: string[] };
+      const versions = [...(paperData.versions || [])].reverse().slice(0, 40);
+      const selectedVersion = mcVersion && versions.includes(mcVersion) ? mcVersion : versions[0] || null;
+      let build: number | null = null;
+      let downloadUrl: string | null = null;
+      if (selectedVersion) {
+        const buildsRes = await fetch(
+          `https://api.papermc.io/v2/projects/${project}/versions/${encodeURIComponent(selectedVersion)}/builds`,
+          { signal: AbortSignal.timeout(8000) }
+        );
+        if (buildsRes.ok) {
+          const buildsData = (await buildsRes.json()) as {
+            builds?: Array<{ build: number; downloads?: { application?: { name?: string } } }>;
+          };
+          const latestBuild = buildsData.builds?.[buildsData.builds.length - 1];
+          if (latestBuild?.build && latestBuild.downloads?.application?.name) {
+            build = latestBuild.build;
+            downloadUrl = `https://api.papermc.io/v2/projects/${project}/versions/${encodeURIComponent(selectedVersion)}/builds/${latestBuild.build}/downloads/${encodeURIComponent(latestBuild.downloads.application.name)}`;
+          }
+        }
+      }
+      return NextResponse.json({ project, versions, selectedVersion, build, downloadUrl });
+    }
+
     return NextResponse.json({ error: "Unknown view" }, { status: 400 });
   } catch (err) {
     const rawMsg = err instanceof Error ? err.message : "Request failed";
@@ -445,6 +644,10 @@ export async function POST(
       disableTwoFactor: "users.manage",
       addSshKey: "users.manage",
       deleteSshKey: "users.manage",
+      playerCommand: "console.send",
+      saveMotd: "files.edit",
+      uploadServerIcon: "files.edit",
+      installServerJar: "users.manage",
     };
 
     let required: Permission | undefined = permMap[op];
@@ -931,6 +1134,154 @@ export async function POST(
           await clientAccountApiRequest(server, "DELETE", `/account/ssh-keys/${encodeURIComponent(fingerprint)}`);
         }
         return NextResponse.json({ ok: true });
+      }
+      case "playerCommand": {
+        const action = String(body.action || "");
+        const target = String(body.target || "").trim();
+        const reason = String(body.reason || "").replace(/[\r\n]/g, " ").trim().slice(0, 120);
+        const validUser = /^[a-zA-Z0-9_]{1,16}$/.test(target);
+        const validIp = /^[0-9a-fA-F.:]{3,45}$/.test(target);
+        let cmd = "";
+        switch (action) {
+          case "kick":
+            if (!validUser) return NextResponse.json({ error: "Invalid Minecraft username" }, { status: 400 });
+            cmd = reason ? `kick ${target} ${reason}` : `kick ${target}`;
+            break;
+          case "ban":
+            if (!validUser) return NextResponse.json({ error: "Invalid Minecraft username" }, { status: 400 });
+            cmd = reason ? `ban ${target} ${reason}` : `ban ${target}`;
+            break;
+          case "pardon":
+            if (!validUser) return NextResponse.json({ error: "Invalid Minecraft username" }, { status: 400 });
+            cmd = `pardon ${target}`;
+            break;
+          case "ban-ip":
+            if (!validIp && !validUser) return NextResponse.json({ error: "Invalid IP or player name" }, { status: 400 });
+            cmd = reason ? `ban-ip ${target} ${reason}` : `ban-ip ${target}`;
+            break;
+          case "pardon-ip":
+            if (!validIp) return NextResponse.json({ error: "Invalid IP address" }, { status: 400 });
+            cmd = `pardon-ip ${target}`;
+            break;
+          case "op":
+            if (!validUser) return NextResponse.json({ error: "Invalid Minecraft username" }, { status: 400 });
+            cmd = `op ${target}`;
+            break;
+          case "deop":
+            if (!validUser) return NextResponse.json({ error: "Invalid Minecraft username" }, { status: 400 });
+            cmd = `deop ${target}`;
+            break;
+          case "whitelist-add":
+            if (!validUser) return NextResponse.json({ error: "Invalid Minecraft username" }, { status: 400 });
+            cmd = `whitelist add ${target}`;
+            break;
+          case "whitelist-remove":
+            if (!validUser) return NextResponse.json({ error: "Invalid Minecraft username" }, { status: 400 });
+            cmd = `whitelist remove ${target}`;
+            break;
+          case "whitelist-on":
+            cmd = "whitelist on";
+            break;
+          case "whitelist-off":
+            cmd = "whitelist off";
+            break;
+          case "gamemode": {
+            const gm = String(body.gamemode || "").toLowerCase();
+            if (!validUser || !["survival", "creative", "adventure", "spectator"].includes(gm)) {
+              return NextResponse.json({ error: "Invalid username or gamemode" }, { status: 400 });
+            }
+            cmd = `gamemode ${gm} ${target}`;
+            break;
+          }
+          default:
+            return NextResponse.json({ error: "Unsupported player action" }, { status: 400 });
+        }
+        await clientApiRequest(server, "POST", "/command", { command: cmd });
+        return NextResponse.json({ ok: true, command: cmd });
+      }
+      case "saveMotd": {
+        const motd = String(body.motd ?? "").replace(/[\r\n]/g, "").slice(0, 500);
+        const existing = (await clientApiText(server, "/files/contents?file=%2Fserver.properties")) || "";
+        const lines = existing ? existing.split(/\r?\n/) : [];
+        let replaced = false;
+        const nextLines = lines.map((line) => {
+          if (/^motd=/.test(line)) {
+            replaced = true;
+            return `motd=${motd}`;
+          }
+          return line;
+        });
+        if (!replaced) nextLines.push(`motd=${motd}`);
+        await clientApiRequest(
+          server,
+          "POST",
+          "/files/write?file=%2Fserver.properties",
+          nextLines.join("\n"),
+          "text/plain"
+        );
+        return NextResponse.json({ ok: true, motd });
+      }
+      case "uploadServerIcon": {
+        const raw = String(body.pngBase64 || "").trim();
+        const b64 = raw.replace(/^data:image\/png;base64,/i, "");
+        const buf = Buffer.from(b64, "base64");
+        if (buf.length < 24 || buf.length > 512 * 1024) {
+          return NextResponse.json({ error: "Invalid PNG payload size" }, { status: 400 });
+        }
+        const pngSig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+        if (!buf.subarray(0, 8).equals(pngSig)) {
+          return NextResponse.json({ error: "Icon must be a valid PNG file" }, { status: 400 });
+        }
+        const width = buf.readUInt32BE(16);
+        const height = buf.readUInt32BE(20);
+        if (width !== 64 || height !== 64) {
+          return NextResponse.json({ error: `Server icon must be 64x64 pixels (received ${width}x${height})` }, { status: 400 });
+        }
+        const uploadMeta = await clientApi(server, "/files/upload");
+        const uploadUrl = uploadMeta?.attributes?.url;
+        if (!uploadUrl) {
+          return NextResponse.json({ error: "Upload URL unavailable from panel" }, { status: 502 });
+        }
+        const targetUrl = new URL(uploadUrl);
+        targetUrl.searchParams.set("directory", "/");
+        const form = new FormData();
+        form.append("files", new Blob([buf], { type: "image/png" }), "server-icon.png");
+        const upRes = await fetch(targetUrl.toString(), {
+          method: "POST",
+          body: form,
+          signal: AbortSignal.timeout(15000),
+        });
+        if (!upRes.ok) {
+          return NextResponse.json({ error: "Wings node rejected server-icon.png upload" }, { status: 502 });
+        }
+        return NextResponse.json({ ok: true });
+      }
+      case "installServerJar": {
+        let jarUrl: string;
+        try {
+          jarUrl = validateRemoteHttpsUrl(String(body.url || ""));
+        } catch {
+          return NextResponse.json({ error: "Invalid download URL" }, { status: 400 });
+        }
+        const filename = String(body.filename || "server.jar").trim();
+        if (!validName(filename) || !/\.jar$/i.test(filename)) {
+          return NextResponse.json({ error: "Invalid JAR filename" }, { status: 400 });
+        }
+        await clientApiRequest(
+          server,
+          "POST",
+          "/files/pull",
+          {
+            url: jarUrl,
+            directory: "/",
+            filename,
+            use_header: false,
+            foreground: true,
+          },
+          "application/json",
+          30000
+        );
+        return NextResponse.json({ ok: true, filename });
       }
       default:
         return NextResponse.json({ error: "Unsupported operation" }, { status: 400 });
