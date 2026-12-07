@@ -1305,7 +1305,7 @@ export function PteroWorkspace({
                     </div>
                   </div>
 
-                  <div ref={logBoxRef} className="h-[340px] overflow-y-auto p-4 font-mono text-xs leading-6 text-slate-200 scrollbar sm:h-[380px]">
+                  <div ref={logBoxRef} className="min-h-[340px] max-h-[420px] flex-1 overflow-y-auto p-4 font-mono text-xs leading-6 text-slate-200 scrollbar sm:min-h-[380px] xl:max-h-[640px]">
                     {logs.map((line, idx) => (
                       <div
                         key={`${idx}-${line.slice(0, 12)}`}
