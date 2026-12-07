@@ -32,6 +32,7 @@ import {
 import { disconnectServer, operate } from "@/app/actions";
 import type { Server } from "@/lib/hosting";
 import type { Role } from "@/lib/permissions";
+import dynamic from "next/dynamic";
 import { ConnectPanelForm } from "./connect-panel-form";
 import { CopyButton } from "./copy-button";
 import {
@@ -40,8 +41,10 @@ import {
   detectScheduledBackup,
   summarizeBackups,
 } from "./backup-progress";
-import { TelemetryCharts, type TelemetrySample } from "./telemetry-charts";
+import type { TelemetrySample } from "./telemetry-charts";
 import { Badge, Button, Panel, type BadgeTone } from "./ui";
+
+const TelemetryCharts = dynamic(() => import("./telemetry-charts").then((m) => m.TelemetryCharts));
 
 export type ProviderItem = {
   attributes: {

@@ -4,7 +4,6 @@ import { useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { Eye, EyeOff, Loader2 } from "lucide-react";
 import { login, signup } from "@/app/actions";
-import { createClient } from "@/lib/supabase/client";
 import { Button } from "./ui";
 
 function GoogleGlyph() {
@@ -75,6 +74,7 @@ export function AuthCard({ initialMode = "signin" }: { initialMode?: "signin" | 
     setOauthLoading(provider);
     setFieldErrors({});
     try {
+      const { createClient } = await import("@/lib/supabase/client");
       const supabase = createClient();
       const { error } = await supabase.auth.signInWithOAuth({
         provider,

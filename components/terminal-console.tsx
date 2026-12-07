@@ -16,11 +16,16 @@ import {
   RefreshCw,
   Send,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import { operate } from "@/app/actions";
 import { CopyButton } from "./copy-button";
 import { PowerControls, type PowerSignal } from "./power-controls";
-import { TelemetryCharts, type TelemetrySample } from "./telemetry-charts";
+import type { TelemetrySample } from "./telemetry-charts";
 import { Badge, Button, Panel, type BadgeTone } from "./ui";
+
+const TelemetryCharts = dynamic(() => import("./telemetry-charts").then((m) => m.TelemetryCharts), {
+  ssr: false,
+});
 
 type LiveApiResponse = {
   state: string;
