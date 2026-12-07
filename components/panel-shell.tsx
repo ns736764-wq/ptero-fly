@@ -106,13 +106,27 @@ export function PanelShell({
                 key={item.id}
                 href={item.href}
                 aria-current={active ? "page" : undefined}
-                className={`flex h-10 cursor-pointer items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 ${
+                className={`group relative flex h-10 cursor-pointer items-center gap-3 rounded-xl border px-3.5 text-sm font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 ${
                   active
-                    ? "bg-gradient-to-r from-teal-600/90 to-teal-500/75 text-white shadow-md shadow-teal-950/50"
-                    : "text-slate-300 hover:bg-white/[0.05] hover:text-white"
+                    ? "border-teal-400/50 bg-gradient-to-r from-teal-600/90 to-teal-500/75 text-white shadow-md shadow-teal-950/50"
+                    : "border-transparent text-slate-300 hover:-translate-y-0.5 hover:border-teal-500/35 hover:bg-[#121624]/95 hover:text-white hover:shadow-lg hover:shadow-black/50"
                 }`}
               >
-                <span className={active ? "text-white" : "text-slate-400"}>{iconMap[item.id]}</span>
+                <span
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute bottom-2 left-0 top-2 w-[3px] rounded-full bg-teal-400 shadow-[0_0_10px_rgba(45,212,191,0.9)] transition-all duration-150 ${
+                    active ? "scale-y-100 opacity-100" : "scale-y-50 opacity-0 group-hover:scale-y-100 group-hover:opacity-100"
+                  }`}
+                />
+                <span
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute bottom-2 right-0 top-2 w-[3px] rounded-full bg-teal-400 shadow-[0_0_10px_rgba(45,212,191,0.9)] transition-all duration-150 ${
+                    active ? "scale-y-100 opacity-100" : "scale-y-50 opacity-0 group-hover:scale-y-100 group-hover:opacity-100"
+                  }`}
+                />
+                <span className={active ? "text-white" : "text-slate-400 transition-colors group-hover:text-teal-300"}>
+                  {iconMap[item.id]}
+                </span>
                 <span>{item.label}</span>
               </Link>
             );
