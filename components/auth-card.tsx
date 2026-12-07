@@ -30,6 +30,30 @@ function GoogleGlyph() {
   );
 }
 
+function DiscordGlyph() {
+  return (
+    <svg className="h-4 w-4 shrink-0 text-[#5865F2]" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M20.32 4.37a19.79 19.79 0 0 0-4.89-1.52.07.07 0 0 0-.08.04c-.21.38-.44.87-.61 1.25a18.27 18.27 0 0 0-5.48 0c-.17-.39-.41-.87-.62-1.25a.08.08 0 0 0-.08-.04A19.74 19.74 0 0 0 3.68 4.37a.07.07 0 0 0-.03.03C.53 9.05-.32 13.58.1 18.06a.08.08 0 0 0 .03.06 19.9 19.9 0 0 0 5.99 3.03.08.08 0 0 0 .08-.03c.46-.63.87-1.3 1.22-2a.08.08 0 0 0-.04-.11 13.1 13.1 0 0 1-1.87-.9.08.08 0 0 1-.01-.12c.13-.09.25-.19.37-.29a.08.08 0 0 1 .08-.01c3.93 1.79 8.18 1.79 12.06 0a.08.08 0 0 1 .08.01c.12.1.24.2.37.29a.08.08 0 0 1-.01.13c-.6.35-1.22.65-1.87.89a.08.08 0 0 0-.04.11c.36.7.77 1.37 1.22 2a.08.08 0 0 0 .08.03 19.83 19.83 0 0 0 6-3.03.08.08 0 0 0 .03-.05c.5-5.18-.84-9.68-3.55-13.66a.06.06 0 0 0-.03-.03ZM8.02 15.33c-1.18 0-2.16-1.08-2.16-2.42 0-1.33.96-2.42 2.16-2.42 1.21 0 2.18 1.1 2.16 2.42 0 1.34-.96 2.42-2.16 2.42Zm7.97 0c-1.18 0-2.16-1.08-2.16-2.42 0-1.33.96-2.42 2.16-2.42 1.21 0 2.18 1.1 2.16 2.42 0 1.34-.95 2.42-2.16 2.42Z" />
+    </svg>
+  );
+}
+
+function AppleGlyph() {
+  return (
+    <svg className="h-4 w-4 shrink-0 text-white" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M16.37 1.63c0 1.14-.47 2.24-1.21 3.04-.78.84-2.06 1.49-3.16 1.4-.15-1.11.41-2.29 1.15-3.07.79-.83 2.14-1.45 3.22-1.37Zm3.57 14.95c-.35.8-.77 1.54-1.26 2.22-.67.93-1.22 1.57-1.64 1.92-.66.6-1.37.91-2.13.93-.54 0-1.2-.15-1.97-.47-.78-.31-1.49-.47-2.14-.47-.68 0-1.42.16-2.2.47-.79.32-1.42.48-1.9.5-.74.03-1.47-.29-2.2-.96-.47-.4-1.04-1.07-1.7-2-.73-1.03-1.33-2.22-1.8-3.57-.5-1.46-.75-2.88-.75-4.24 0-1.57.34-2.92 1.03-4.06A5.95 5.95 0 0 1 7.64 7.7c.75 0 1.61.23 2.57.68.96.46 1.58.69 1.85.69.21 0 .9-.27 2.06-.8 1.1-.49 2.03-.7 2.79-.62 2.06.17 3.61.98 4.65 2.45-1.84 1.12-2.75 2.68-2.73 4.7.02 1.57.59 2.88 1.71 3.92.51.48 1.08.85 1.72 1.11-.14.41-.29.81-.42 1.15Z" />
+    </svg>
+  );
+}
+
+const OAUTH_PROVIDERS = [
+  { id: "google", label: "Google", icon: <GoogleGlyph /> },
+  { id: "discord", label: "Discord", icon: <DiscordGlyph /> },
+  { id: "apple", label: "Apple", icon: <AppleGlyph /> },
+] as const;
+
+type OAuthProviderId = (typeof OAUTH_PROVIDERS)[number]["id"];
+
 function SubmitButton({ label, pendingLabel }: { label: string; pendingLabel: string }) {
   const { pending } = useFormStatus();
   return (
@@ -49,32 +73,32 @@ function SubmitButton({ label, pendingLabel }: { label: string; pendingLabel: st
 export function AuthCard({ initialMode = "signin" }: { initialMode?: "signin" | "signup" }) {
   const [mode, setMode] = useState<"signin" | "signup">(initialMode);
   const [showPassword, setShowPassword] = useState(false);
-  const [googleLoading, setGoogleLoading] = useState(false);
+  const [oauthLoading, setOauthLoading] = useState<OAuthProviderId | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string; confirm?: string; oauth?: string }>({});
   const errorSummaryRef = useRef<HTMLDivElement | null>(null);
 
-  async function handleGoogleLogin() {
-    setGoogleLoading(true);
+  async function handleOAuthLogin(provider: OAuthProviderId, label: string) {
+    setOauthLoading(provider);
     setFieldErrors({});
     try {
       const supabase = createClient();
       const { error } = await supabase.auth.signInWithOAuth({
-        provider: "google",
+        provider,
         options: {
           redirectTo: `${window.location.origin}/auth/callback`,
         },
       });
       if (error) {
-        setFieldErrors({ oauth: error.message || "Could not start Google sign-in." });
-        setGoogleLoading(false);
+        setFieldErrors({ oauth: error.message || `Could not start ${label} sign-in.` });
+        setOauthLoading(null);
         requestAnimationFrame(() => errorSummaryRef.current?.focus());
       }
     } catch {
-      setFieldErrors({ oauth: "Google authentication is not configured yet on this deployment." });
-      setGoogleLoading(false);
+      setFieldErrors({ oauth: `${label} authentication is not configured yet on this deployment.` });
+      setOauthLoading(null);
       requestAnimationFrame(() => errorSummaryRef.current?.focus());
     }
   }
@@ -171,15 +195,24 @@ export function AuthCard({ initialMode = "signin" }: { initialMode?: "signin" | 
       )}
 
       <div className="mt-5">
-        <button
-          type="button"
-          onClick={() => void handleGoogleLogin()}
-          disabled={googleLoading}
-          className="flex h-10 w-full cursor-pointer items-center justify-center gap-2.5 rounded-xl border border-[#2c334b] bg-[#121623] px-4 text-sm font-medium text-white shadow-sm transition hover:border-orange-500/45 hover:bg-[#171c2d] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 disabled:opacity-60"
-        >
-          {googleLoading ? <Loader2 className="h-4 w-4 animate-spin text-orange-300" aria-hidden="true" /> : <GoogleGlyph />}
-          <span>{googleLoading ? "Connecting to Google…" : "Continue with Google"}</span>
-        </button>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          {OAUTH_PROVIDERS.map((p) => {
+            const loading = oauthLoading === p.id;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                aria-label={`Continue with ${p.label}`}
+                onClick={() => void handleOAuthLogin(p.id, p.label)}
+                disabled={oauthLoading !== null}
+                className="flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#2c334b] bg-[#121623] px-3 text-sm font-medium text-white shadow-sm transition hover:border-orange-500/45 hover:bg-[#171c2d] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 disabled:opacity-60"
+              >
+                {loading ? <Loader2 className="h-4 w-4 animate-spin text-orange-300" aria-hidden="true" /> : p.icon}
+                <span>{loading ? "Wait…" : p.label}</span>
+              </button>
+            );
+          })}
+        </div>
 
         <div className="relative my-5 flex items-center">
           <div className="flex-1 border-t border-[#23283b]" />
