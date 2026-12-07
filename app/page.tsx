@@ -33,7 +33,7 @@ const notices: Record<string, { text: string; tone: "green" | "red" }> = {
   signin: { text: "Sign-in failed. Check your email and password.", tone: "red" },
   signup_check_email: { text: "Account created! Check your inbox for a confirmation link before signing in.", tone: "green" },
   signup_failed: { text: "Could not create account. Use a valid email, matching 8+ character passwords, or try signing in.", tone: "red" },
-  oauth_failed: { text: "OAuth sign-in could not be completed. Confirm the provider (Google, Discord, or Apple) and Redirect URLs in Supabase Auth.", tone: "red" },
+  oauth_failed: { text: "OAuth sign-in could not be completed. Confirm the provider (Google or Discord) and Redirect URLs in Supabase Auth.", tone: "red" },
   email_confirmed: { text: "Email confirmed! You can now sign in to your workspace.", tone: "green" },
   connected: { text: "Pterodactyl panel verified and servers imported.", tone: "green" },
   connect_failed: { text: "Could not connect panel. Check the HTTPS Panel URL and Client API Key (ptlc_...).", tone: "red" },

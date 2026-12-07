@@ -38,18 +38,9 @@ function DiscordGlyph() {
   );
 }
 
-function AppleGlyph() {
-  return (
-    <svg className="h-4 w-4 shrink-0 text-white" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-      <path d="M16.37 1.63c0 1.14-.47 2.24-1.21 3.04-.78.84-2.06 1.49-3.16 1.4-.15-1.11.41-2.29 1.15-3.07.79-.83 2.14-1.45 3.22-1.37Zm3.57 14.95c-.35.8-.77 1.54-1.26 2.22-.67.93-1.22 1.57-1.64 1.92-.66.6-1.37.91-2.13.93-.54 0-1.2-.15-1.97-.47-.78-.31-1.49-.47-2.14-.47-.68 0-1.42.16-2.2.47-.79.32-1.42.48-1.9.5-.74.03-1.47-.29-2.2-.96-.47-.4-1.04-1.07-1.7-2-.73-1.03-1.33-2.22-1.8-3.57-.5-1.46-.75-2.88-.75-4.24 0-1.57.34-2.92 1.03-4.06A5.95 5.95 0 0 1 7.64 7.7c.75 0 1.61.23 2.57.68.96.46 1.58.69 1.85.69.21 0 .9-.27 2.06-.8 1.1-.49 2.03-.7 2.79-.62 2.06.17 3.61.98 4.65 2.45-1.84 1.12-2.75 2.68-2.73 4.7.02 1.57.59 2.88 1.71 3.92.51.48 1.08.85 1.72 1.11-.14.41-.29.81-.42 1.15Z" />
-    </svg>
-  );
-}
-
 const OAUTH_PROVIDERS = [
   { id: "google", label: "Google", icon: <GoogleGlyph /> },
   { id: "discord", label: "Discord", icon: <DiscordGlyph /> },
-  { id: "apple", label: "Apple", icon: <AppleGlyph /> },
 ] as const;
 
 type OAuthProviderId = (typeof OAUTH_PROVIDERS)[number]["id"];
@@ -195,7 +186,7 @@ export function AuthCard({ initialMode = "signin" }: { initialMode?: "signin" | 
       )}
 
       <div className="mt-5">
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           {OAUTH_PROVIDERS.map((p) => {
             const loading = oauthLoading === p.id;
             return (
