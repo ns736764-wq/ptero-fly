@@ -171,7 +171,7 @@ export async function GET(request: Request) {
   try {
     if (action === "game_versions") {
       const res = await fetch("https://api.modrinth.com/v2/tag/game_version", {
-        headers: { "User-Agent": "Sky-Panel/1.0 (https://sky-panel.vercel.app)" },
+        headers: { "User-Agent": "Sky-Panel/1.0 (https://sky-panel-ptreodactyl.vercel.app)" },
         signal: AbortSignal.timeout(8000),
         next: { revalidate: 120 },
       });
@@ -202,7 +202,7 @@ export async function GET(request: Request) {
 
       if (source === "modrinth") {
         const res = await fetch(`https://api.modrinth.com/v2/project/${encodeURIComponent(projectId)}`, {
-          headers: { "User-Agent": "Sky-Panel/1.0 (https://sky-panel.vercel.app)" },
+          headers: { "User-Agent": "Sky-Panel/1.0 (https://sky-panel-ptreodactyl.vercel.app)" },
           signal: AbortSignal.timeout(8000),
           cache: "no-store",
         });
@@ -343,7 +343,7 @@ export async function GET(request: Request) {
         const res = await fetch(
           `https://api.modrinth.com/v2/project/${encodeURIComponent(projectId)}/version${qs ? `?${qs}` : ""}`,
           {
-            headers: { "User-Agent": "Sky-Panel/1.0 (https://sky-panel.vercel.app)" },
+            headers: { "User-Agent": "Sky-Panel/1.0 (https://sky-panel-ptreodactyl.vercel.app)" },
             signal: AbortSignal.timeout(8000),
             cache: "no-store",
           }
@@ -489,7 +489,7 @@ export async function GET(request: Request) {
       if (query) params.set("query", query);
 
       const res = await fetch(`https://api.modrinth.com/v2/search?${params.toString()}`, {
-        headers: { "User-Agent": "Sky-Panel/1.0 (https://sky-panel.vercel.app)" },
+        headers: { "User-Agent": "Sky-Panel/1.0 (https://sky-panel-ptreodactyl.vercel.app)" },
         signal: AbortSignal.timeout(8000),
         cache: "no-store",
       });

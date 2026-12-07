@@ -17,7 +17,7 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://sky-panel.vercel.app"),
+  metadataBase: new URL("https://sky-panel-ptreodactyl.vercel.app"),
   title: "Sky-Panel — Minecraft Server Control",
   description:
     "High-speed Pterodactyl Minecraft server control workspace with live WebSocket console, telemetry, files (chmod & URL pull), Modrinth/Hangar/CurseForge plugins, automated schedule backups with progress rings, MySQL databases, and account 2FA/SSH keys.",
