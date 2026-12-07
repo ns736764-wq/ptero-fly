@@ -4,6 +4,21 @@ import type { Permission } from "@/lib/permissions";
 
 export const dynamic = "force-dynamic";
 
+const allowedPluginHosts = new Set([
+  "cdn.modrinth.com",
+  "edge.forgecdn.net",
+  "mediafilez.forgecdn.net",
+  "media.forgecdn.net",
+]);
+
+function safePluginDownloadUrl(raw: unknown): string {
+  const parsed = new URL(String(raw || "").trim());
+  if (parsed.protocol !== "https:" || !allowedPluginHosts.has(parsed.hostname.toLowerCase())) {
+    throw Error("Untrusted plugin download host");
+  }
+  return parsed.href;
+}
+
 function safePath(raw: unknown): string {
   const value = String(raw || "/").trim();
   if (!value.startsWith("/") || value.split("/").includes("..")) {
@@ -128,6 +143,7 @@ export async function POST(
       createFolder: "files.edit",
       renameFile: "files.edit",
       deleteFiles: "files.edit",
+      installPlugin: "files.edit",
       createBackup: "backups.create",
       deleteBackup: "backups.create",
       updateVariable: "users.manage",
@@ -208,6 +224,28 @@ export async function POST(
         }
         await clientApiRequest(server, "POST", "/files/delete", { root, files });
         return NextResponse.json({ ok: true });
+      }
+      case "installPlugin": {
+        const fileUrl = safePluginDownloadUrl(body.url);
+        const filename = String(body.filename || "").trim();
+        if (!filename || filename.includes("/") || filename.includes("..") || !/\.jar$/i.test(filename)) {
+          return NextResponse.json({ error: "Invalid plugin JAR filename" }, { status: 400 });
+        }
+        await clientApiRequest(
+          server,
+          "POST",
+          "/files/pull",
+          {
+            url: fileUrl,
+            directory: "/plugins",
+            filename,
+            use_header: false,
+            foreground: true,
+          },
+          "application/json",
+          25000
+        );
+        return NextResponse.json({ ok: true, filename });
       }
       case "createBackup": {
         const name = String(body.name || "Manual backup").trim().slice(0, 120) || "Manual backup";

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { PanelShell, type NavItem, type NavTabId } from "@/components/panel-shell";
+import { PluginsManager } from "@/components/plugins-manager";
 import { TerminalConsole } from "@/components/terminal-console";
 import { type TelemetrySample } from "@/components/telemetry-charts";
 import {
@@ -9,7 +10,6 @@ import {
   FilesTab,
   HomeServersView,
   NetworkTab,
-  PluginsTab,
   SchedulesTab,
   SettingsTab,
   StartupTab,
@@ -286,7 +286,13 @@ export default async function PreviewPage({
       )}
 
       {activeTab === "files" && <FilesTab dir="/" items={sampleFiles} url={url} providerUrl={sampleServer.panel} />}
-      {activeTab === "plugins" && <PluginsTab items={samplePlugins} />}
+      {activeTab === "plugins" && (
+        <PluginsManager
+          installedItems={samplePlugins}
+          canEdit
+          isPreview
+        />
+      )}
       {activeTab === "schedules" && <SchedulesTab schedules={sampleSchedules} providerUrl={sampleServer.panel} />}
       {activeTab === "users" && <UsersTab serverId="cloudsmp" isPreview />}
       {activeTab === "backups" && <BackupsTab serverId="cloudsmp" items={sampleBackups} canCreate isPreview />}

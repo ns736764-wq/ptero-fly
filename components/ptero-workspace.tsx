@@ -41,6 +41,7 @@ import { logout } from "@/app/actions";
 import { rolePermissions } from "@/lib/permissions";
 import { CopyButton } from "./copy-button";
 import { type NavTabId } from "./panel-shell";
+import { PluginsManager } from "./plugins-manager";
 import {
   InteractiveActivityTab,
   InteractiveBackupsTab,
@@ -58,7 +59,6 @@ import {
   formatGiB,
   formatLimitGiB,
   formatUptime,
-  PluginsTab,
   stateBadge,
   SystemStatusPanel,
   UsersTab,
@@ -1073,7 +1073,22 @@ export function PteroWorkspace({
             />
           )}
 
-          {activeTab === "plugins" && <PluginsTab items={plugins || undefined} />}
+          {activeTab === "plugins" && (
+            <PluginsManager
+              installedItems={plugins}
+              loadingInstalled={tabLoading}
+              canEdit={canEditFiles}
+              onRefreshInstalled={() => {
+                void fetchTabView("plugins").then((d) => {
+                  if (d?.items) {
+                    setPlugins(d.items);
+                    saveSnapshot({ plugins: d.items });
+                  }
+                });
+              }}
+              onPost={postPanelOp}
+            />
+          )}
 
           {activeTab === "schedules" && (
             <InteractiveSchedulesTab

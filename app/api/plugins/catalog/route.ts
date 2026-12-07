@@ -1,0 +1,284 @@
+import { NextResponse } from "next/server";
+
+export const dynamic = "force-dynamic";
+
+export type CatalogPlugin = {
+  id: string;
+  source: "modrinth" | "curseforge";
+  slug: string;
+  title: string;
+  description: string;
+  author: string;
+  downloads: number;
+  iconUrl: string | null;
+  categories: string[];
+  pageUrl: string;
+  latestFile?: {
+    versionNumber: string;
+    filename: string;
+    downloadUrl: string | null;
+    gameVersions: string[];
+    loaders: string[];
+  };
+};
+
+export type CatalogVersion = {
+  id: string;
+  name: string;
+  versionNumber: string;
+  filename: string;
+  downloadUrl: string | null;
+  gameVersions: string[];
+  loaders: string[];
+  publishedAt: string;
+};
+
+type ModrinthHit = {
+  project_id: string;
+  slug: string;
+  title: string;
+  description: string;
+  author: string;
+  downloads: number;
+  icon_url?: string;
+  categories?: string[];
+  display_categories?: string[];
+};
+
+type ModrinthVersion = {
+  id: string;
+  name: string;
+  version_number: string;
+  date_published: string;
+  game_versions: string[];
+  loaders: string[];
+  files: Array<{
+    url: string;
+    filename: string;
+    primary: boolean;
+  }>;
+};
+
+type CurseForgeMod = {
+  id: number;
+  name: string;
+  slug: string;
+  summary: string;
+  downloadCount: number;
+  authors?: Array<{ name: string }>;
+  logo?: { thumbnailUrl?: string; url?: string };
+  categories?: Array<{ name: string }>;
+  links?: { websiteUrl?: string };
+  latestFiles?: Array<{
+    id: number;
+    displayName: string;
+    fileName: string;
+    downloadUrl: string | null;
+    fileDate: string;
+    gameVersions?: string[];
+  }>;
+};
+
+const pluginLoaders = ["paper", "spigot", "bukkit", "purpur", "folia", "velocity", "bungeecord"];
+
+export async function GET(request: Request) {
+  const url = new URL(request.url);
+  const source = url.searchParams.get("source") === "curseforge" ? "curseforge" : "modrinth";
+  const action = url.searchParams.get("action") || "search";
+
+  try {
+    if (action === "versions") {
+      const projectId = String(url.searchParams.get("projectId") || "").trim();
+      const loader = String(url.searchParams.get("loader") || "").trim().toLowerCase();
+      const gameVersion = String(url.searchParams.get("gameVersion") || "").trim();
+      if (!projectId) {
+        return NextResponse.json({ error: "Missing projectId" }, { status: 400 });
+      }
+
+      if (source === "modrinth") {
+        const params = new URLSearchParams();
+        if (loader && pluginLoaders.includes(loader)) {
+          params.set("loaders", JSON.stringify([loader]));
+        }
+        if (gameVersion) {
+          params.set("game_versions", JSON.stringify([gameVersion]));
+        }
+        const qs = params.toString();
+        const res = await fetch(
+          `https://api.modrinth.com/v2/project/${encodeURIComponent(projectId)}/version${qs ? `?${qs}` : ""}`,
+          {
+            headers: { "User-Agent": "Ptero-fly/1.0 (https://ptero-fly.vercel.app)" },
+            signal: AbortSignal.timeout(8000),
+            cache: "no-store",
+          }
+        );
+        if (!res.ok) {
+          return NextResponse.json({ error: "Failed to fetch versions" }, { status: 502 });
+        }
+        const raw = (await res.json()) as ModrinthVersion[];
+        const versions: CatalogVersion[] = raw
+          .filter((v) => Array.isArray(v.files) && v.files.length > 0)
+          .slice(0, 25)
+          .map((v) => {
+            const jar = v.files.find((f) => f.primary && /\.jar$/i.test(f.filename)) ||
+              v.files.find((f) => /\.jar$/i.test(f.filename)) ||
+              v.files[0];
+            return {
+              id: v.id,
+              name: v.name,
+              versionNumber: v.version_number,
+              filename: jar.filename,
+              downloadUrl: jar.url,
+              gameVersions: v.game_versions || [],
+              loaders: v.loaders || [],
+              publishedAt: v.date_published,
+            };
+          });
+        return NextResponse.json({ versions });
+      }
+
+      // CurseForge versions
+      const cfKey = process.env.CURSEFORGE_API_KEY || request.headers.get("x-curseforge-key") || "";
+      if (!cfKey) {
+        return NextResponse.json({ error: "CurseForge API key required", needsKey: true }, { status: 400 });
+      }
+      const cfParams = new URLSearchParams({ pageSize: "20" });
+      if (gameVersion) cfParams.set("gameVersion", gameVersion);
+      const res = await fetch(
+        `https://api.curseforge.com/v1/mods/${encodeURIComponent(projectId)}/files?${cfParams.toString()}`,
+        {
+          headers: { "x-api-key": cfKey, Accept: "application/json" },
+          signal: AbortSignal.timeout(8000),
+          cache: "no-store",
+        }
+      );
+      if (!res.ok) {
+        return NextResponse.json({ error: "Failed to fetch CurseForge files" }, { status: 502 });
+      }
+      const payload = (await res.json()) as {
+        data?: Array<{
+          id: number;
+          displayName: string;
+          fileName: string;
+          downloadUrl: string | null;
+          fileDate: string;
+          gameVersions?: string[];
+        }>;
+      };
+      const versions: CatalogVersion[] = (payload.data || [])
+        .filter((f) => /\.jar$/i.test(f.fileName))
+        .map((f) => ({
+          id: String(f.id),
+          name: f.displayName,
+          versionNumber: f.displayName,
+          filename: f.fileName,
+          downloadUrl: f.downloadUrl,
+          gameVersions: f.gameVersions || [],
+          loaders: ["bukkit"],
+          publishedAt: f.fileDate,
+        }));
+      return NextResponse.json({ versions });
+    }
+
+    // Search action
+    const query = String(url.searchParams.get("query") || "").trim();
+    const loader = String(url.searchParams.get("loader") || "").trim().toLowerCase();
+    const gameVersion = String(url.searchParams.get("gameVersion") || "").trim();
+
+    if (source === "modrinth") {
+      const facets: string[][] = [
+        ["project_type:plugin", "project_type:mod"],
+        loader && pluginLoaders.includes(loader)
+          ? [`categories:${loader}`]
+          : pluginLoaders.map((l) => `categories:${l}`),
+      ];
+      if (gameVersion) {
+        facets.push([`versions:${gameVersion}`]);
+      }
+
+      const params = new URLSearchParams({
+        limit: "24",
+        index: query ? "relevance" : "downloads",
+        facets: JSON.stringify(facets),
+      });
+      if (query) params.set("query", query);
+
+      const res = await fetch(`https://api.modrinth.com/v2/search?${params.toString()}`, {
+        headers: { "User-Agent": "Ptero-fly/1.0 (https://ptero-fly.vercel.app)" },
+        signal: AbortSignal.timeout(8000),
+        cache: "no-store",
+      });
+      if (!res.ok) {
+        return NextResponse.json({ error: "Modrinth search failed" }, { status: 502 });
+      }
+      const data = (await res.json()) as { hits?: ModrinthHit[] };
+      const plugins: CatalogPlugin[] = (data.hits || []).map((hit) => ({
+        id: hit.project_id,
+        source: "modrinth",
+        slug: hit.slug,
+        title: hit.title,
+        description: hit.description,
+        author: hit.author,
+        downloads: hit.downloads,
+        iconUrl: hit.icon_url || null,
+        categories: (hit.display_categories || hit.categories || []).slice(0, 4),
+        pageUrl: `https://modrinth.com/plugin/${hit.slug}`,
+      }));
+      return NextResponse.json({ plugins });
+    }
+
+    // CurseForge search (gameId=432 Minecraft, classId=5 Bukkit Plugins)
+    const cfKey = process.env.CURSEFORGE_API_KEY || request.headers.get("x-curseforge-key") || "";
+    if (!cfKey) {
+      return NextResponse.json({ plugins: [], needsKey: true });
+    }
+
+    const cfParams = new URLSearchParams({
+      gameId: "432",
+      classId: "5",
+      pageSize: "24",
+      sortField: query ? "1" : "2",
+      sortOrder: "desc",
+    });
+    if (query) cfParams.set("searchFilter", query);
+    if (gameVersion) cfParams.set("gameVersion", gameVersion);
+
+    const res = await fetch(`https://api.curseforge.com/v1/mods/search?${cfParams.toString()}`, {
+      headers: { "x-api-key": cfKey, Accept: "application/json" },
+      signal: AbortSignal.timeout(8000),
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      return NextResponse.json({ error: "CurseForge search failed" }, { status: 502 });
+    }
+    const cfData = (await res.json()) as { data?: CurseForgeMod[] };
+    const plugins: CatalogPlugin[] = (cfData.data || []).map((mod) => {
+      const latestJar = mod.latestFiles?.find((f) => /\.jar$/i.test(f.fileName)) || mod.latestFiles?.[0];
+      return {
+        id: String(mod.id),
+        source: "curseforge",
+        slug: mod.slug,
+        title: mod.name,
+        description: mod.summary,
+        author: mod.authors?.[0]?.name || "Unknown",
+        downloads: mod.downloadCount,
+        iconUrl: mod.logo?.thumbnailUrl || mod.logo?.url || null,
+        categories: (mod.categories || []).map((c) => c.name).slice(0, 4),
+        pageUrl: mod.links?.websiteUrl || `https://www.curseforge.com/minecraft/bukkit-plugins/${mod.slug}`,
+        latestFile: latestJar
+          ? {
+              versionNumber: latestJar.displayName,
+              filename: latestJar.fileName,
+              downloadUrl: latestJar.downloadUrl,
+              gameVersions: latestJar.gameVersions || [],
+              loaders: ["bukkit"],
+            }
+          : undefined,
+      };
+    });
+
+    return NextResponse.json({ plugins });
+  } catch {
+    return NextResponse.json({ error: "Plugin catalog request failed" }, { status: 500 });
+  }
+}

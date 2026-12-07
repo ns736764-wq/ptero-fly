@@ -266,7 +266,8 @@ export async function clientApiRequest(
   method: "GET" | "POST" | "PUT" | "DELETE",
   path: string,
   body?: object | string,
-  contentType = "application/json"
+  contentType = "application/json",
+  timeoutMs = 8000
 ) {
   if (!server.token) throw Error("Provider API unavailable");
   const url = new URL("/api/client/servers/" + server.identifier + path, server.panel);
@@ -274,7 +275,7 @@ export async function clientApiRequest(
     method,
     cache: "no-store",
     redirect: "error",
-    signal: AbortSignal.timeout(8000),
+    signal: AbortSignal.timeout(timeoutMs),
     headers: {
       Authorization: "Bearer " + server.token,
       Accept: "Application/vnd.pterodactyl.v1+json, application/json",
