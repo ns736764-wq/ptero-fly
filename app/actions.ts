@@ -1,40 +1,114 @@
 "use server";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { access, clientApi } from "@/lib/hosting";
+import { access, clientApi, discoverPterodactylServers } from "@/lib/hosting";
 import type { Permission } from "@/lib/permissions";
 
 export async function login(form: FormData) {
   const db = await createClient();
-  const {error} = await db.auth.signInWithPassword({email:String(form.get("email")),password:String(form.get("password"))});
+  const { error } = await db.auth.signInWithPassword({
+    email: String(form.get("email")),
+    password: String(form.get("password")),
+  });
   redirect(error ? "/?message=signin" : "/");
 }
+
 export async function logout() {
   await (await createClient()).auth.signOut();
   redirect("/");
 }
+
 const actions: Record<string, Permission> = {
-  start:"power.start", stop:"power.stop", restart:"power.restart", command:"console.send",
-  backup:"backups.create", member:"users.manage"
+  start: "power.start",
+  stop: "power.stop",
+  restart: "power.restart",
+  command: "console.send",
+  backup: "backups.create",
+  member: "users.manage",
 };
+
+const allowedReturnTabs = new Set(["home", "terminal", "status", "backups", "users"]);
+
 export async function operate(form: FormData) {
   const id = String(form.get("id"));
   const action = String(form.get("action"));
+  const rawTab = String(form.get("returnTab") || "terminal");
+  const returnTab = allowedReturnTabs.has(rawTab) ? rawTab : "terminal";
   let success = false;
   try {
-    if (!Object.hasOwn(actions,action)) throw Error();
+    if (!Object.hasOwn(actions, action)) throw Error();
     const { server } = await access(id, actions[action]);
     if (action === "member") {
       const db = await createClient();
-      const {error} = await db.rpc("set_server_member",{s:id,target:String(form.get("target")),new_role:String(form.get("role"))});
-      if(error) throw error;
+      const { error } = await db.rpc("set_server_member", {
+        s: id,
+        target: String(form.get("target")),
+        new_role: String(form.get("role")),
+      });
+      if (error) throw error;
     } else if (action === "command") {
       const command = String(form.get("command") || "").trim();
       if (!command || command.length > 512 || /[\r\n]/.test(command)) throw Error();
-      await clientApi(server,"/command",{command});
-    } else if (action === "backup") await clientApi(server,"/backups",{name:"Manual backup"});
-    else await clientApi(server,"/power",{signal:action});
+      await clientApi(server, "/command", { command });
+    } else if (action === "backup") {
+      await clientApi(server, "/backups", { name: "Manual backup" });
+    } else {
+      await clientApi(server, "/power", { signal: action });
+    }
     success = true;
   } catch {}
-  redirect("/?server="+encodeURIComponent(id)+"&message="+(success?"accepted":"failed"));
+  redirect(
+    "/?server=" +
+      encodeURIComponent(id) +
+      "&tab=" +
+      encodeURIComponent(returnTab) +
+      "&message=" +
+      (success ? "accepted" : "failed")
+  );
+}
+
+export async function connectServer(form: FormData) {
+  const db = await createClient();
+  const { data: { user } } = await db.auth.getUser();
+  if (!user) redirect("/?message=signin");
+
+  let targetId = "";
+  let totalCount = 0;
+  try {
+    const panel = String(form.get("panel") || "");
+    const token = String(form.get("token") || "");
+    const servers = await discoverPterodactylServers(panel, token);
+    totalCount = servers.length;
+    targetId = servers[0].id;
+
+    const { error } = await db.from("connected_servers").upsert(
+      servers.map((s) => ({
+        id: s.id,
+        user_id: user.id,
+        name: s.name,
+        panel: s.panel,
+        identifier: s.identifier,
+        token: s.token,
+        address: s.address,
+        sftp: s.sftp,
+      })),
+      { onConflict: "user_id,id" }
+    );
+    if (error) throw error;
+  } catch {
+    redirect("/?tab=add&message=connect_failed");
+  }
+
+  const nextTab = totalCount > 1 ? "home" : "terminal";
+  redirect("/?server=" + encodeURIComponent(targetId) + "&tab=" + nextTab + "&message=connected");
+}
+
+export async function disconnectServer(form: FormData) {
+  const db = await createClient();
+  const { data: { user } } = await db.auth.getUser();
+  if (!user) redirect("/?message=signin");
+
+  const id = String(form.get("id") || "").trim();
+  const { error } = await db.from("connected_servers").delete().eq("user_id", user.id).eq("id", id);
+  redirect(error ? `/?server=${encodeURIComponent(id)}&tab=settings&message=failed` : "/?tab=home&message=disconnected");
 }

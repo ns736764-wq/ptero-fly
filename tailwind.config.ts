@@ -2,6 +2,16 @@ import type { Config } from "tailwindcss";
 
 export default {
   content: ["./app/**/*.{js,ts,jsx,tsx,mdx}", "./components/**/*.{js,ts,jsx,tsx,mdx}"],
-  theme: { extend: { colors: { ink: "#08090d", panel: "#11131a", line: "#252833", electric: "#9b6cff" } } },
+  theme: {
+    extend: {
+      colors: {
+        ink: "#08090e",
+        panel: "#11131d",
+        surface: "#181b28",
+        line: "#262a3d",
+        electric: "#8b5cf6",
+      },
+    },
+  },
   plugins: [],
 } satisfies Config;

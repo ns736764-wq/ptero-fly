@@ -2,25 +2,65 @@
 @tailwind components;
 @tailwind utilities;
 
-:root { color-scheme: dark; }
-.portal {max-width:1100px;margin:auto;padding:24px;font:15px/1.55 system-ui,sans-serif}
-.portal header,.portal nav,.portal form {display:flex;gap:12px;align-items:center;flex-wrap:wrap}
-.portal header {padding:10px 0 22px;border-bottom:1px solid #353342;margin-bottom:32px}
-.portal header strong {font-size:22px;color:#bb9aff}.portal header form {margin-left:auto}
-.portal h1 {font-size:clamp(30px,5vw,52px);letter-spacing:-.045em;font-weight:700;margin:8px 0 20px}
-.portal h2 {font-size:22px;font-weight:600}.portal small,.portal dt {color:#b0aabd}
-.portal section {border:1px solid #393541;background:#14131b;border-radius:14px;padding:22px;margin:14px 0}
-.portal nav {margin:20px 0}.portal nav a,.portal button {border-radius:8px;background:#2e253f;padding:7px 14px;text-transform:capitalize}
-.portal a {color:#c4a6ff}.portal [aria-current=page],.portal button {background:#603c9c;color:white}
-.portal form {margin:14px 0}.portal label {display:grid;gap:4px}.portal select,.portal input {background:#09090e;border:1px solid #4b4559;border-radius:6px;padding:8px}
-.portal dl div {display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid #302e37;padding:8px 0}
-.portal dl,.portal ul,.portal p {margin:12px 0}.portal li {padding:5px 0}.metrics {display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
-.portal .entry {max-width:510px;margin:9vh auto}.entry form {align-items:stretch;flex-direction:column}
-* { box-sizing: border-box; }
-body { margin: 0; background: #08090d; color: #f6f7fb; font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-.font-mono { font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace; }
-button, input { font: inherit; }
-::selection { background: rgba(155,108,255,.38); }
-.grid-noise { background-image: linear-gradient(rgba(255,255,255,.018) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.018) 1px,transparent 1px); background-size: 32px 32px; }
-.scrollbar::-webkit-scrollbar { width: 7px; height: 7px; }
-.scrollbar::-webkit-scrollbar-thumb { background: #303440; border-radius: 10px; }
+:root {
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background-color: #07080d;
+  color: #f1f5f9;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+select {
+  font: inherit;
+}
+
+::selection {
+  background: rgba(20, 184, 166, 0.32);
+  color: #ffffff;
+}
+
+.bg-tactical-grid {
+  background-color: #07080d;
+  background-image:
+    radial-gradient(ellipse 75% 45% at 55% -8%, rgba(20, 184, 166, 0.14), transparent),
+    radial-gradient(ellipse 65% 40% at 15% 0%, rgba(139, 92, 246, 0.16), transparent),
+    linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 32px 32px, 32px 32px;
+  background-attachment: fixed;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.scrollbar::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+.scrollbar::-webkit-scrollbar-thumb {
+  background: #2b3144;
+  border-radius: 10px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
