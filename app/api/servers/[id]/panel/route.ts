@@ -64,6 +64,69 @@ function safePath(raw: unknown): string {
   return value;
 }
 
+type HostingServer = Parameters<typeof clientApi>[0];
+
+type BackupListItem = {
+  attributes?: {
+    uuid?: string;
+    created_at?: string;
+    completed_at?: string | null;
+  };
+};
+
+type BackupPagePayload = {
+  data?: BackupListItem[];
+  meta?: {
+    pagination?: {
+      total_pages?: number;
+    };
+  };
+};
+
+async function fetchAllBackups(server: HostingServer): Promise<{ data: BackupListItem[] } | null> {
+  const first = (await clientApi(server, "/backups?per_page=50&page=1")) as BackupPagePayload | null | undefined;
+  if (!first) return null;
+
+  const collected: BackupListItem[] = Array.isArray(first.data) ? [...first.data] : [];
+  const totalPages = Math.min(Math.max(Number(first.meta?.pagination?.total_pages || 1), 1), 10);
+
+  if (totalPages > 1) {
+    const rest = await Promise.allSettled(
+      Array.from({ length: totalPages - 1 }, (_, idx) =>
+        clientApi(server, `/backups?per_page=50&page=${idx + 2}`) as Promise<BackupPagePayload | null | undefined>
+      )
+    );
+    for (const entry of rest) {
+      if (entry.status === "fulfilled" && Array.isArray(entry.value?.data)) {
+        collected.push(...entry.value.data);
+      }
+    }
+  }
+
+  const seen = new Set<string>();
+  const unique: BackupListItem[] = [];
+  for (const item of collected) {
+    const uuid = item?.attributes?.uuid;
+    if (uuid) {
+      if (seen.has(uuid)) continue;
+      seen.add(uuid);
+    }
+    unique.push(item);
+  }
+
+  // Show in-progress backups first, then sort newest creation/completion time descending.
+  unique.sort((a, b) => {
+    const aActive = !a?.attributes?.completed_at ? 1 : 0;
+    const bActive = !b?.attributes?.completed_at ? 1 : 0;
+    if (aActive !== bActive) return bActive - aActive;
+    const aTime = Date.parse(String(a?.attributes?.created_at || a?.attributes?.completed_at || "")) || 0;
+    const bTime = Date.parse(String(b?.attributes?.created_at || b?.attributes?.completed_at || "")) || 0;
+    return bTime - aTime;
+  });
+
+  return { data: unique };
+}
+
 export async function GET(
   request: Request,
   context: { params: Promise<{ id: string }> }
@@ -106,7 +169,7 @@ export async function GET(
         permissions.includes("console.view") ? readLatestConsoleLogs(server, 120) : null,
         permissions.includes("files.view") ? clientApi(server, "/files/list?directory=%2F") : null,
         permissions.includes("files.view") ? clientApi(server, "/files/list?directory=%2Fplugins") : null,
-        permissions.includes("backups.view") ? clientApi(server, "/backups") : null,
+        permissions.includes("backups.view") ? fetchAllBackups(server) : null,
         permissions.includes("users.manage") ? clientApi(server, "/startup") : null,
         clientApi(server, "/schedules"),
         clientApi(server, "/activity"),
@@ -204,7 +267,7 @@ export async function GET(
     }
 
     if (view === "backups") {
-      const data = await clientApi(server, "/backups");
+      const data = await fetchAllBackups(server);
       return NextResponse.json({ items: data?.data || [] });
     }
 
@@ -417,7 +480,11 @@ export async function POST(
       }
       case "createBackup": {
         const name = String(body.name || "Manual backup").trim().slice(0, 120) || "Manual backup";
-        const data = await clientApiRequest(server, "POST", "/backups", { name });
+        const ignoredRaw = typeof body.ignored === "string" ? body.ignored.trim().slice(0, 1000) : "";
+        const payload: { name: string; ignored?: string; is_locked?: boolean } = { name };
+        if (ignoredRaw) payload.ignored = ignoredRaw;
+        if (body.locked) payload.is_locked = true;
+        const data = await clientApiRequest(server, "POST", "/backups", payload);
         return NextResponse.json({ ok: true, backup: data });
       }
       case "deleteBackup": {

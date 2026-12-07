@@ -191,6 +191,7 @@ export function PteroWorkspace({
   const logBoxRef = useRef<HTMLDivElement | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const dirReqIdRef = useRef(0);
+  const refreshBackupsRef = useRef<() => void>(() => {});
   const perms = rolePermissions[activeServer.role];
   const canEditFiles = perms.includes("files.edit");
   const canManage = perms.includes("users.manage");
@@ -265,13 +266,21 @@ export function PteroWorkspace({
             saveSnapshot({ plugins: d.items });
           }
         });
-      } else if (next === "backups" && backups === null) {
+      } else if (next === "backups") {
         void fetchTabView("backups").then((d) => {
           if (d?.items) {
             setBackups(d.items);
             saveSnapshot({ backups: d.items });
           }
         });
+        if (schedules === null) {
+          void fetchTabView("schedules").then((d) => {
+            if (d?.schedules) {
+              setSchedules(d.schedules);
+              saveSnapshot({ schedules: d.schedules });
+            }
+          });
+        }
       } else if (next === "schedules" && schedules === null) {
         void fetchTabView("schedules").then((d) => {
           if (d?.schedules) {
@@ -322,7 +331,6 @@ export function PteroWorkspace({
       activeTab,
       activity,
       allocations,
-      backups,
       canManage,
       databases,
       dir,
@@ -633,6 +641,8 @@ export function PteroWorkspace({
               setUsage((prev) => ({
                 attributes: { current_state: String(args[0]), resources: prev?.attributes?.resources },
               }));
+            } else if (ev && (ev.startsWith("backup completed") || ev === "backup restore completed")) {
+              refreshBackupsRef.current();
             } else if (ev === "stats" && typeof args[0] === "string") {
               const parsed = JSON.parse(args[0]) as {
                 state?: string;
@@ -686,6 +696,17 @@ export function PteroWorkspace({
       es?.close();
     };
   }, [activeServer.hasToken, activeServer.id, activeServer.role, autoLive]);
+
+  useEffect(() => {
+    refreshBackupsRef.current = () => {
+      void fetchTabView("backups").then((d) => {
+        if (d?.items) {
+          setBackups(d.items);
+          saveSnapshot({ backups: d.items });
+        }
+      });
+    };
+  }, [fetchTabView, saveSnapshot]);
 
   useEffect(() => {
     if (autoScroll && logBoxRef.current) {
@@ -1396,8 +1417,12 @@ export function PteroWorkspace({
             <InteractiveBackupsTab
               serverId={activeServer.id}
               items={backups}
+              schedules={schedules}
+              backupLimit={meta?.attributes?.feature_limits?.backups ?? null}
+              diskBytes={stats?.disk_bytes ?? null}
               loading={tabLoading}
               canCreate={perms.includes("backups.create")}
+              onOpenSchedules={() => switchTab("schedules")}
               onRefresh={() => {
                 void fetchTabView("backups").then((d) => {
                   if (d?.items) {

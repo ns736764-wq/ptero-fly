@@ -110,15 +110,21 @@ const sampleSchedules: ScheduleItem[] = [
       id: 1,
       name: "Weekly Backup",
       is_active: true,
-      last_run_at: null,
+      last_run_at: "2026-12-06T12:00:00Z",
       cron: { minute: "0", hour: "12", day_of_month: "*", month: "*", day_of_week: "MON" },
+      relationships: {
+        tasks: {
+          data: [{ attributes: { id: 1, sequence_id: 1, action: "backup", payload: "", time_offset: 0, continue_on_failure: false } }],
+        },
+      },
     },
   },
 ];
 
 const sampleBackups: ProviderItem[] = [
-  { attributes: { name: "Pre-Chunky World Snapshot", completed_at: "2026-12-07T04:40:00Z", is_successful: true, bytes: 2458210304 } },
-  { attributes: { name: "Automatic Daily Backup", completed_at: "2026-12-06T12:00:00Z", is_successful: true, bytes: 2114977792 } },
+  { attributes: { name: "Backup at 2026-12-07 04:40", created_at: "2026-12-07T04:40:20Z", completed_at: null, bytes: 1580000000 } },
+  { attributes: { name: "Pre-Chunky World Snapshot", created_at: "2026-12-07T04:10:00Z", completed_at: "2026-12-07T04:40:00Z", is_successful: true, bytes: 2458210304 } },
+  { attributes: { name: "Automatic Daily Backup", created_at: "2026-12-06T12:00:00Z", completed_at: "2026-12-06T12:00:00Z", is_successful: true, bytes: 2114977792 } },
 ];
 
 const sampleAllocations: AllocationItem[] = [
@@ -296,7 +302,7 @@ export default async function PreviewPage({
       )}
       {activeTab === "schedules" && <SchedulesTab schedules={sampleSchedules} providerUrl={sampleServer.panel} />}
       {activeTab === "users" && <UsersTab serverId="cloudsmp" isPreview />}
-      {activeTab === "backups" && <BackupsTab serverId="cloudsmp" items={sampleBackups} canCreate isPreview />}
+      {activeTab === "backups" && <BackupsTab serverId="cloudsmp" items={sampleBackups} schedules={sampleSchedules} canCreate isPreview />}
       {activeTab === "network" && (
         <NetworkTab allocations={sampleAllocations} address={sampleServer.address} providerUrl={sampleServer.panel} />
       )}

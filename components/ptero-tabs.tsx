@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -42,6 +42,12 @@ import {
   X,
 } from "lucide-react";
 import { disconnectServer } from "@/app/actions";
+import {
+  BackupProgressCircle,
+  computeBackupProgress,
+  detectScheduledBackup,
+  summarizeBackups,
+} from "./backup-progress";
 import { CopyButton } from "./copy-button";
 import { Badge, Button, Panel, type BadgeTone } from "./ui";
 import {
@@ -684,34 +690,75 @@ export function InteractiveFilesTab({
 export function InteractiveBackupsTab({
   serverId,
   items,
+  schedules,
+  backupLimit,
+  diskBytes,
   loading,
   canCreate,
   onRefresh,
   onPost,
+  onOpenSchedules,
 }: {
   serverId: string;
   items: ProviderItem[] | null;
+  schedules?: ScheduleItem[] | null;
+  backupLimit?: number | null;
+  diskBytes?: number | null;
   loading: boolean;
   canCreate: boolean;
   onRefresh: () => void;
   onPost: PanelPostFn;
+  onOpenSchedules?: () => void;
 }) {
   const [backupName, setBackupName] = useState("");
+  const [ignoredFiles, setIgnoredFiles] = useState("");
+  const [lockOnCreate, setLockOnCreate] = useState(false);
+  const [showOptions, setShowOptions] = useState(false);
+  const [filterMode, setFilterMode] = useState<"all" | "manual" | "scheduled" | "running">("all");
   const [busy, setBusy] = useState(false);
   const [confirmDeleteUuid, setConfirmDeleteUuid] = useState<string | null>(null);
   const [confirmRestoreUuid, setConfirmRestoreUuid] = useState<string | null>(null);
   const [truncateRestore, setTruncateRestore] = useState(false);
   const [msg, setMsg] = useState<{ text: string; tone: "ok" | "err" } | null>(null);
+  const [nowMs, setNowMs] = useState<number>(0);
+
+  const hasRunningBackup = Boolean(items?.some((item) => !item.attributes.completed_at));
+  const onRefreshRef = useRef(onRefresh);
+
+  useEffect(() => {
+    onRefreshRef.current = onRefresh;
+  }, [onRefresh]);
+
+  // Smoothly advance active progress rings every 1s and auto-poll Pterodactyl every 3s while any backup is running.
+  useEffect(() => {
+    if (!hasRunningBackup) return;
+    let ticks = 0;
+    const interval = setInterval(() => {
+      setNowMs(Date.now());
+      ticks += 1;
+      if (ticks % 3 === 0) {
+        onRefreshRef.current();
+      }
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [hasRunningBackup]);
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     setMsg(null);
-    const res = await onPost({ op: "createBackup", name: backupName.trim() || "Manual backup" });
+    const res = await onPost({
+      op: "createBackup",
+      name: backupName.trim() || "Manual backup",
+      ...(ignoredFiles.trim() ? { ignored: ignoredFiles.trim() } : {}),
+      ...(lockOnCreate ? { locked: true } : {}),
+    });
     setBusy(false);
     if (res.ok) {
       setBackupName("");
-      setMsg({ text: "Backup started.", tone: "ok" });
+      setIgnoredFiles("");
+      setLockOnCreate(false);
+      setMsg({ text: "Backup started. Tracking live progress…", tone: "ok" });
       onRefresh();
     } else {
       setMsg({ text: res.error || "Could not create backup.", tone: "err" });
@@ -776,6 +823,29 @@ export function InteractiveBackupsTab({
     }
   }
 
+  const summary = summarizeBackups(items, schedules, nowMs, diskBytes, backupLimit);
+  const backupSchedules = (schedules || []).filter((s) =>
+    s.attributes.relationships?.tasks?.data?.some((t) => t.attributes.action === "backup")
+  );
+  const filteredItems = (items || []).filter((item) => {
+    if (filterMode === "all") return true;
+    const isRunning = !item.attributes.completed_at;
+    if (filterMode === "running") return isRunning;
+    const origin = detectScheduledBackup(item, schedules);
+    return filterMode === "scheduled" ? origin.isScheduled : !origin.isScheduled;
+  });
+
+  const summaryTone =
+    summary.inProgressCount > 0
+      ? "orange"
+      : summary.totalCount === 0
+        ? "neutral"
+        : summary.failedCount > 0 && summary.successfulCount === 0
+          ? "red"
+          : summary.failedCount > 0
+            ? "amber"
+            : "green";
+
   return (
     <Panel>
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#23283b] pb-4">
@@ -785,29 +855,190 @@ export function InteractiveBackupsTab({
           </span>
           <div>
             <h1 className="text-lg font-semibold text-white">Server Backups</h1>
-            <p className="text-xs text-slate-400">Create, download, lock, restore, and manage server snapshots</p>
+            <p className="text-xs text-slate-400">
+              All manual and automated schedule snapshots with live completion tracking
+            </p>
           </div>
         </div>
-        <Button type="button" variant="default" size="sm" onClick={onRefresh} disabled={loading}>
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
-          <span>Refresh</span>
-        </Button>
+        <div className="flex items-center gap-2">
+          {hasRunningBackup && (
+            <Badge tone="amber">
+              Live · {summary.overallPercent}%
+            </Badge>
+          )}
+          <Button type="button" variant="default" size="sm" onClick={onRefresh} disabled={loading}>
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
+            <span>Refresh</span>
+          </Button>
+        </div>
       </div>
 
-      {canCreate && (
-        <form onSubmit={handleCreate} className="mt-4 flex flex-col gap-2 sm:flex-row">
-          <input
-            aria-label="Backup label"
-            value={backupName}
-            onChange={(e) => setBackupName(e.target.value)}
-            placeholder="Backup label (e.g. Pre-plugin update)"
-            className="h-9 flex-1 rounded-lg border border-[#272d40] bg-[#07090f] px-3 text-sm text-white placeholder:text-slate-500"
+      {/* Summary Bar with Circular Progress Indicator */}
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#23283b] bg-[#090b12]/90 p-4">
+        <div className="flex items-center gap-4">
+          <BackupProgressCircle
+            percent={summary.overallPercent}
+            size={64}
+            strokeWidth={5}
+            tone={summaryTone}
+            pulse={summary.inProgressCount > 0}
+            label={
+              summary.inProgressCount > 0
+                ? `Active backup ${summary.overallPercent}% complete`
+                : `${summary.overallPercent}% of stored backups completed`
+            }
           />
-          <Button type="submit" variant="teal" size="sm" className="h-9 px-4" disabled={busy}>
-            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{busy ? "Working…" : "Create Backup"}</span>
-          </Button>
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-white">
+              {summary.inProgressCount > 0
+                ? `Backing up: ${summary.activeName || "Snapshot"} (${summary.overallPercent}%)`
+                : summary.totalCount > 0
+                  ? `${summary.successfulCount} of ${summary.totalCount} backup${summary.totalCount === 1 ? "" : "s"} completed`
+                  : "No backups recorded yet"}
+            </p>
+            <p className="mt-0.5 text-xs text-slate-400 tabular-nums">
+              {summary.manualCount} manual · {summary.scheduledCount} automated schedule
+              {summary.totalBytes > 0 ? ` · ${formatFileSize(summary.totalBytes)} total` : ""}
+              {summary.inProgressCount > 0 ? " · Auto-refreshing every 3s" : ""}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {typeof backupLimit === "number" && backupLimit > 0 && (
+            <div className="rounded-lg border border-[#23283b] bg-[#0b0e17] px-3 py-1.5 text-xs">
+              <span className="text-slate-400">Slots: </span>
+              <span className="font-mono font-semibold text-slate-100 tabular-nums">
+                {summary.totalCount}/{backupLimit}
+              </span>
+              {summary.quotaPercent !== null && (
+                <span className="ml-1.5 text-orange-300 tabular-nums">({summary.quotaPercent}%)</span>
+              )}
+            </div>
+          )}
+          {backupSchedules.length > 0 && onOpenSchedules && (
+            <Button type="button" variant="default" size="sm" onClick={onOpenSchedules}>
+              <CalendarClock className="h-3.5 w-3.5 text-orange-300" aria-hidden="true" />
+              <span>{backupSchedules.length} Backup Schedule{backupSchedules.length === 1 ? "" : "s"}</span>
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {/* Automated Schedule Strip */}
+      {backupSchedules.length > 0 && (
+        <div className="mt-3 rounded-xl border border-[#23283b] bg-[#080a11] px-3.5 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-300">
+              <CalendarClock className="h-3.5 w-3.5 text-orange-300" aria-hidden="true" />
+              <span>Automated schedule jobs feeding backups:</span>
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              {backupSchedules.map((s) => (
+                <span
+                  key={s.attributes.id}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#272d40] bg-[#0d101b] px-2.5 py-0.5 text-[11px] text-slate-300"
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${s.attributes.is_active ? "bg-emerald-400" : "bg-slate-500"}`}
+                    aria-hidden="true"
+                  />
+                  <span className="font-medium text-white">{s.attributes.name}</span>
+                  <span className="font-mono text-slate-400">
+                    {s.attributes.cron.minute} {s.attributes.cron.hour} {s.attributes.cron.day_of_month}{" "}
+                    {s.attributes.cron.month} {s.attributes.cron.day_of_week}
+                  </span>
+                  {s.attributes.last_run_at && (
+                    <span className="text-slate-400">
+                      · last {new Date(s.attributes.last_run_at).toLocaleDateString()}
+                    </span>
+                  )}
+                </span>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {canCreate && (
+        <form onSubmit={handleCreate} className="mt-4 space-y-2">
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <input
+              aria-label="Backup label"
+              value={backupName}
+              onChange={(e) => setBackupName(e.target.value)}
+              placeholder="Backup label (e.g. Pre-plugin update)"
+              className="h-9 flex-1 rounded-lg border border-[#272d40] bg-[#07090f] px-3 text-sm text-white placeholder:text-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+            />
+            <Button
+              type="button"
+              variant="default"
+              size="sm"
+              className="h-9 px-3"
+              onClick={() => setShowOptions((prev) => !prev)}
+            >
+              <Sliders className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Options</span>
+            </Button>
+            <Button type="submit" variant="teal" size="sm" className="h-9 px-4" disabled={busy}>
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{busy ? "Working…" : "Create Backup"}</span>
+            </Button>
+          </div>
+          {showOptions && (
+            <div className="flex flex-col gap-2.5 rounded-xl border border-[#23283b] bg-[#090b12] p-3 sm:flex-row sm:items-center sm:justify-between">
+              <label className="flex flex-1 flex-col gap-1 text-xs text-slate-400">
+                <span>Ignored files/folders (one path per line)</span>
+                <textarea
+                  rows={2}
+                  aria-label="Ignored backup paths"
+                  value={ignoredFiles}
+                  onChange={(e) => setIgnoredFiles(e.target.value)}
+                  placeholder={"logs/*.gz\ncache/"}
+                  className="rounded-lg border border-[#272d40] bg-[#07090f] px-2.5 py-1.5 font-mono text-xs text-white placeholder:text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+                />
+              </label>
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={lockOnCreate}
+                  onChange={(e) => setLockOnCreate(e.target.checked)}
+                  className="h-4 w-4 accent-orange-600"
+                />
+                <span>Lock backup against deletion</span>
+              </label>
+            </div>
+          )}
         </form>
+      )}
+
+      {items && items.length > 0 && (
+        <div className="mt-4 flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              { id: "all", label: `All (${summary.totalCount})` },
+              { id: "manual", label: `Manual (${summary.manualCount})` },
+              { id: "scheduled", label: `Scheduled (${summary.scheduledCount})` },
+              ...(summary.inProgressCount > 0 ? [{ id: "running" as const, label: `In Progress (${summary.inProgressCount})` }] : []),
+            ] as const
+          ).map((tab) => {
+            const active = filterMode === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setFilterMode(tab.id)}
+                className={`cursor-pointer rounded-full border px-3 py-1 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 ${
+                  active
+                    ? "border-orange-500/60 bg-orange-500/20 text-orange-200"
+                    : "border-[#272d40] bg-[#090b12] text-slate-400 hover:border-slate-600 hover:text-slate-200"
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
       )}
 
       {msg && (
@@ -825,28 +1056,65 @@ export function InteractiveBackupsTab({
         <div className="mt-4 rounded-xl border border-[#23283b] bg-[#090b12] p-6 text-center text-sm text-slate-400">
           No backups stored for this server yet.
         </div>
+      ) : filteredItems.length === 0 ? (
+        <div className="mt-4 rounded-xl border border-[#23283b] bg-[#090b12] p-6 text-center text-sm text-slate-400">
+          No {filterMode} backups match this filter.
+        </div>
       ) : (
-        <ul className="mt-4 divide-y divide-[#1f2436] overflow-hidden rounded-xl border border-[#23283b] bg-[#090b12]/90">
-          {items.map((item, index) => {
+        <ul className="mt-3 divide-y divide-[#1f2436] overflow-hidden rounded-xl border border-[#23283b] bg-[#090b12]/90">
+          {filteredItems.map((item, index) => {
             const a = item.attributes;
+            const prog = computeBackupProgress(
+              item,
+              nowMs || (Date.parse(String(a.created_at || "")) + 1000) || 1000,
+              summary.referenceBytes
+            );
+            const origin = detectScheduledBackup(item, schedules);
             const tone: BadgeTone = !a.completed_at ? "amber" : a.is_successful ? "green" : "red";
-            const statusText = !a.completed_at ? "In progress" : a.is_successful ? "Completed" : "Failed";
+            const statusText = !a.completed_at
+              ? `In progress · ${prog.percent}%`
+              : a.is_successful
+                ? "Completed"
+                : "Failed";
             const size = formatFileSize(a.bytes);
+            const displayTime = a.completed_at || a.created_at;
             const isDeleting = confirmDeleteUuid === a.uuid;
             const isRestoring = confirmRestoreUuid === a.uuid;
             return (
               <li key={`${a.uuid || a.name}-${index}`} className="space-y-2 px-4 py-3 text-sm">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex min-w-0 items-center gap-3">
-                    <Archive className="h-4 w-4 shrink-0 text-orange-300" aria-hidden="true" />
+                    <BackupProgressCircle
+                      percent={prog.percent}
+                      size={44}
+                      strokeWidth={4}
+                      tone={prog.tone}
+                      pulse={prog.status === "running"}
+                      label={`${a.name} backup progress ${prog.percent}%`}
+                    />
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <p className="truncate font-medium text-slate-100">{a.name}</p>
+                        <Badge tone={origin.isScheduled ? "purple" : "neutral"}>
+                          {origin.isScheduled
+                            ? origin.scheduleName
+                              ? `Scheduled · ${origin.scheduleName}`
+                              : "Scheduled"
+                            : "Manual"}
+                        </Badge>
                         {a.is_locked && <Badge tone="amber">Locked</Badge>}
                       </div>
-                      {a.completed_at && (
-                        <p className="text-xs text-slate-400 tabular-nums">{new Date(a.completed_at).toLocaleString()}</p>
-                      )}
+                      <p className="mt-0.5 text-xs text-slate-400 tabular-nums">
+                        {!a.completed_at
+                          ? `${prog.elapsedSec}s elapsed${size ? ` · ${size} written` : " · Archiving server files…"}`
+                          : displayTime
+                            ? new Date(displayTime).toLocaleString()
+                            : "Timestamp unavailable"}
+                        {a.checksum ? ` · SHA1 ${a.checksum.slice(0, 12)}` : ""}
+                        {a.ignored_files && a.ignored_files.length > 0
+                          ? ` · ${a.ignored_files.length} ignored path${a.ignored_files.length === 1 ? "" : "s"}`
+                          : ""}
+                      </p>
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">

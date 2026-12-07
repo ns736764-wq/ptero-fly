@@ -56,3 +56,46 @@ it.each(["/foo\\bar", "/foo\0bar"])("rejects invalid directory %j", async (dir) 
   expect(response.status).toBe(400);
   expect(hosting.clientApi).not.toHaveBeenCalled();
 });
+
+it("aggregates all backup pages and sorts in-progress and newest backups first", async () => {
+  hosting.clientApi
+    .mockResolvedValueOnce({
+      data: [
+        { attributes: { uuid: "old-1", name: "Old Manual", created_at: "2026-12-01T10:00:00Z", completed_at: "2026-12-01T10:05:00Z", is_successful: true } },
+      ],
+      meta: { pagination: { total_pages: 2 } },
+    })
+    .mockResolvedValueOnce({
+      data: [
+        { attributes: { uuid: "sched-2", name: "Backup at 2026-12-07 02:00", created_at: "2026-12-07T02:00:00Z", completed_at: "2026-12-07T02:04:00Z", is_successful: true } },
+        { attributes: { uuid: "run-3", name: "Live Snap", created_at: "2026-12-07T03:00:00Z", completed_at: null } },
+        { attributes: { uuid: "old-1", name: "Duplicate Page Entry", created_at: "2026-12-01T10:00:00Z", completed_at: "2026-12-01T10:05:00Z" } },
+      ],
+    });
+
+  const response = await GET(new Request(url + "?view=backups"), context);
+  expect(response.status).toBe(200);
+  const body = (await response.json()) as { items: Array<{ attributes: { uuid: string } }> };
+  expect(hosting.clientApi).toHaveBeenCalledWith(expect.anything(), "/backups?per_page=50&page=1");
+  expect(hosting.clientApi).toHaveBeenCalledWith(expect.anything(), "/backups?per_page=50&page=2");
+  expect(body.items.map((item) => item.attributes.uuid)).toEqual(["run-3", "sched-2", "old-1"]);
+});
+
+it("passes ignored files and lock flag when creating a backup", async () => {
+  hosting.access.mockResolvedValue({ server: { token: "test" }, role: "operator", userId: "customer" });
+  hosting.clientApiRequest.mockResolvedValue({ attributes: { uuid: "new-1" } });
+
+  const response = await POST(
+    new Request(url, {
+      method: "POST",
+      body: JSON.stringify({ op: "createBackup", name: "Nightly", ignored: "cache/", locked: true }),
+    }),
+    context
+  );
+  expect(response.status).toBe(200);
+  expect(hosting.clientApiRequest).toHaveBeenCalledWith(expect.anything(), "POST", "/backups", {
+    name: "Nightly",
+    ignored: "cache/",
+    is_locked: true,
+  });
+});

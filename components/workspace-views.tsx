@@ -34,6 +34,12 @@ import type { Server } from "@/lib/hosting";
 import type { Role } from "@/lib/permissions";
 import { ConnectPanelForm } from "./connect-panel-form";
 import { CopyButton } from "./copy-button";
+import {
+  BackupProgressCircle,
+  computeBackupProgress,
+  detectScheduledBackup,
+  summarizeBackups,
+} from "./backup-progress";
 import { TelemetryCharts, type TelemetrySample } from "./telemetry-charts";
 import { Badge, Button, Panel, type BadgeTone } from "./ui";
 
@@ -42,9 +48,12 @@ export type ProviderItem = {
     uuid?: string;
     name: string;
     is_file?: boolean;
-    completed_at?: string;
+    created_at?: string | null;
+    completed_at?: string | null;
     is_successful?: boolean;
     is_locked?: boolean;
+    checksum?: string | null;
+    ignored_files?: string[];
     bytes?: number;
     size?: number;
     modified_at?: string;
@@ -102,6 +111,7 @@ export type ScheduleItem = {
     is_active: boolean;
     only_when_online?: boolean;
     last_run_at?: string | null;
+    next_run_at?: string | null;
     cron: {
       minute: string;
       hour: string;
@@ -980,14 +990,18 @@ export function SchedulesTab({
 export function BackupsTab({
   serverId,
   items,
+  schedules,
   canCreate,
   isPreview = false,
 }: {
   serverId: string;
   items?: ProviderItem[];
+  schedules?: ScheduleItem[];
   canCreate: boolean;
   isPreview?: boolean;
 }) {
+  const summary = summarizeBackups(items ?? null, schedules, Date.parse("2026-12-07T04:41:30Z"), 4 * 1024 * 1024 * 1024, 5);
+
   return (
     <Panel>
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#23283b] pb-4">
@@ -997,7 +1011,7 @@ export function BackupsTab({
           </span>
           <div>
             <h1 className="text-lg font-semibold text-white">Server Backups</h1>
-            <p className="text-xs text-slate-400">Manual and automated snapshots on your node</p>
+            <p className="text-xs text-slate-400">Manual and automated schedule snapshots with completion rings</p>
           </div>
         </div>
 
@@ -1021,6 +1035,39 @@ export function BackupsTab({
         )}
       </div>
 
+      {items && items.length > 0 && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#23283b] bg-[#090b12]/90 p-4">
+          <div className="flex items-center gap-4">
+            <BackupProgressCircle
+              percent={summary.overallPercent}
+              size={64}
+              strokeWidth={5}
+              tone={summary.inProgressCount > 0 ? "orange" : "green"}
+              pulse={summary.inProgressCount > 0}
+              label={`Overall backup progress ${summary.overallPercent}%`}
+            />
+            <div>
+              <p className="text-sm font-semibold text-white">
+                {summary.inProgressCount > 0
+                  ? `Backing up: ${summary.activeName || "Snapshot"} (${summary.overallPercent}%)`
+                  : `${summary.successfulCount} of ${summary.totalCount} backups completed`}
+              </p>
+              <p className="mt-0.5 text-xs text-slate-400 tabular-nums">
+                {summary.manualCount} manual · {summary.scheduledCount} automated schedule ·{" "}
+                {formatFileSize(summary.totalBytes) || "0 B"}
+              </p>
+            </div>
+          </div>
+          {summary.quotaPercent !== null && (
+            <div className="rounded-lg border border-[#23283b] bg-[#0b0e17] px-3 py-1.5 text-xs">
+              <span className="text-slate-400">Slots: </span>
+              <span className="font-mono font-semibold text-slate-100 tabular-nums">{summary.totalCount}/5</span>
+              <span className="ml-1.5 text-orange-300 tabular-nums">({summary.quotaPercent}%)</span>
+            </div>
+          )}
+        </div>
+      )}
+
       {!items ? (
         <div className="mt-4 rounded-xl border border-[#23283b] bg-[#090b12] p-6 text-center text-sm text-slate-400">
           Backup listing is unavailable from the provider.
@@ -1031,19 +1078,34 @@ export function BackupsTab({
         </div>
       ) : (
         <ul className="mt-4 divide-y divide-[#1f2436] overflow-hidden rounded-xl border border-[#23283b] bg-[#090b12]/90">
-          {items.map(({ attributes: a }, index) => {
+          {items.map((item, index) => {
+            const a = item.attributes;
+            const prog = computeBackupProgress(item, Date.parse("2026-12-07T04:41:30Z"), summary.referenceBytes);
+            const origin = detectScheduledBackup(item, schedules);
             const tone: BadgeTone = !a.completed_at ? "amber" : a.is_successful ? "green" : "red";
-            const statusText = !a.completed_at ? "In progress" : a.is_successful ? "Completed" : "Failed";
+            const statusText = !a.completed_at ? `In progress · ${prog.percent}%` : a.is_successful ? "Completed" : "Failed";
             const size = formatFileSize(a.bytes);
             return (
               <li key={`${a.name}-${index}`} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
                 <div className="flex min-w-0 items-center gap-3">
-                  <Archive className="h-4 w-4 shrink-0 text-orange-300" aria-hidden="true" />
+                  <BackupProgressCircle
+                    percent={prog.percent}
+                    size={44}
+                    strokeWidth={4}
+                    tone={prog.tone}
+                    pulse={prog.status === "running"}
+                    label={`${a.name} backup progress ${prog.percent}%`}
+                  />
                   <div className="min-w-0">
-                    <p className="truncate font-medium text-slate-100">{a.name}</p>
-                    {a.completed_at && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="truncate font-medium text-slate-100">{a.name}</p>
+                      <Badge tone={origin.isScheduled ? "purple" : "neutral"}>
+                        {origin.isScheduled ? "Scheduled" : "Manual"}
+                      </Badge>
+                    </div>
+                    {(a.completed_at || a.created_at) && (
                       <p className="text-xs text-slate-400 tabular-nums">
-                        {new Date(a.completed_at).toLocaleString()}
+                        {new Date(String(a.completed_at || a.created_at)).toLocaleString()}
                       </p>
                     )}
                   </div>
