@@ -730,7 +730,7 @@ export function PteroWorkspace({
           )}
 
           {activeTab === "home" && (
-            <div className="space-y-6">
+            <div key="home" className="ptero-page-enter space-y-6">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h1 className="text-2xl font-bold tracking-tight text-white">Your Minecraft Servers</h1>
@@ -811,6 +811,8 @@ export function PteroWorkspace({
             </div>
           )}
 
+          {activeTab !== "home" && (
+            <div key={activeTab} className="ptero-page-enter">
           {activeTab === "terminal" && (
             <div className="space-y-4">
               <Panel className="p-4 sm:p-5">
@@ -1233,6 +1235,8 @@ export function PteroWorkspace({
           )}
 
           {activeTab === "add" && <AddServerPanel />}
+            </div>
+          )}
         </main>
       </div>
     </div>

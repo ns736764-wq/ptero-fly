@@ -839,7 +839,7 @@ export function PluginsManager({
             <span>Searching {SOURCE_LABELS[source]}…</span>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+          <div key={`${source}-${page}`} className="ptero-page-enter grid grid-cols-1 gap-3.5 md:grid-cols-2">
             {results.map((plugin) => {
               const slugNorm = plugin.slug.toLowerCase().replace(/[^a-z0-9]/g, "");
               const alreadyInstalled = installedNamesLower.some((n) =>
@@ -1010,7 +1010,7 @@ export function PluginsManager({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[#2a3147] bg-[#0b0e17] shadow-2xl shadow-black/60"
+            className="ptero-modal-enter flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[#2a3147] bg-[#0b0e17] shadow-2xl shadow-black/60"
           >
             {/* Modal Header */}
             <div className="flex items-start justify-between gap-4 border-b border-[#1f2436] p-5">
