@@ -1,10 +1,12 @@
 "use client";
 
 import Image from "next/image";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Download,
   ExternalLink,
@@ -56,6 +58,9 @@ export function PluginsManager({
   const [query, setQuery] = useState("");
   const [loader, setLoader] = useState("paper");
   const [gameVersion, setGameVersion] = useState("");
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const libraryTopRef = useRef<HTMLDivElement>(null);
 
   const [results, setResults] = useState<CatalogPlugin[]>([]);
   const [searching, setSearching] = useState(true);
@@ -84,11 +89,13 @@ export function PluginsManager({
   useEffect(() => {
     let cancelled = false;
 
-    void fetch("/api/plugins/catalog?action=search&source=modrinth&loader=paper", { cache: "no-store" })
+    void fetch("/api/plugins/catalog?action=search&source=modrinth&loader=paper&page=1", { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : null))
-      .then((data: { plugins?: CatalogPlugin[] } | null) => {
+      .then((data: { plugins?: CatalogPlugin[]; page?: number; totalPages?: number } | null) => {
         if (cancelled) return;
         setResults(data?.plugins || []);
+        setPage(data?.page || 1);
+        setTotalPages(data?.totalPages || 1);
       })
       .catch(() => {
         if (!cancelled) setCatalogError("Unable to reach plugin catalog.");
@@ -107,15 +114,18 @@ export function PluginsManager({
       nextSource: PluginSource = source,
       nextQuery = query,
       nextLoader = loader,
-      nextVersion = gameVersion
+      nextVersion = gameVersion,
+      nextPage = 1
     ) => {
       setSearching(true);
       setCatalogError(null);
       setNeedsCfKey(false);
+      setPage(nextPage);
       try {
         const params = new URLSearchParams({
           action: "search",
           source: nextSource,
+          page: String(nextPage),
         });
         if (nextQuery.trim()) params.set("query", nextQuery.trim());
         if (nextLoader) params.set("loader", nextLoader);
@@ -126,6 +136,8 @@ export function PluginsManager({
         });
         const data = (await res.json()) as {
           plugins?: CatalogPlugin[];
+          page?: number;
+          totalPages?: number;
           needsKey?: boolean;
           error?: string;
         };
@@ -133,14 +145,18 @@ export function PluginsManager({
         if (data.needsKey) {
           setNeedsCfKey(true);
           setResults([]);
+          setTotalPages(1);
           return;
         }
         if (!res.ok) {
           setCatalogError(data.error || "Failed to search plugin catalog.");
           setResults([]);
+          setTotalPages(1);
           return;
         }
         setResults(data.plugins || []);
+        setPage(data.page || nextPage);
+        setTotalPages(data.totalPages || 1);
       } catch {
         setCatalogError("Unable to reach plugin catalog.");
       } finally {
@@ -149,6 +165,23 @@ export function PluginsManager({
     },
     [gameVersion, loader, query, source]
   );
+
+  const visiblePages = useMemo(() => {
+    const maxVisible = Math.min(5, totalPages);
+    let start = Math.max(1, page - 2);
+    let end = start + maxVisible - 1;
+    if (end > totalPages) {
+      end = totalPages;
+      start = Math.max(1, end - maxVisible + 1);
+    }
+    return Array.from({ length: end - start + 1 }, (_, i) => start + i);
+  }, [page, totalPages]);
+
+  function goToPage(targetPage: number) {
+    if (targetPage < 1 || targetPage > totalPages || targetPage === page || searching) return;
+    libraryTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    void runSearch(source, query, loader, gameVersion, targetPage);
+  }
 
   async function installFile(pluginKey: string, downloadUrl: string | null, filename: string) {
     if (isPreview || !onPost) {
@@ -345,7 +378,8 @@ export function PluginsManager({
         </div>
       )}
 
-      {/* 2. Modrinth & CurseForge Plugin Store Below */}
+      {/* 2. Modrinth, Hangar & CurseForge Plugin Store Below */}
+      <div ref={libraryTopRef}>
       <Panel className="space-y-4">
         <div className="flex flex-col gap-3 border-b border-[#23283b] pb-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
@@ -645,7 +679,63 @@ export function PluginsManager({
             })}
           </div>
         )}
+
+        {/* Pagination Controls at End of Plugin List */}
+        {!searching && !needsCfKey && results.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#1f2436] pt-4">
+            <span className="text-xs text-slate-400">
+              Page <span className="font-mono text-slate-200">{page}</span> of{" "}
+              <span className="font-mono text-slate-200">{totalPages}</span>
+            </span>
+
+            <div className="flex items-center gap-1.5">
+              <Button
+                type="button"
+                variant="default"
+                size="sm"
+                disabled={page <= 1 || searching}
+                onClick={() => goToPage(page - 1)}
+              >
+                <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Previous</span>
+              </Button>
+
+              <div className="flex items-center gap-1">
+                {visiblePages.map((p) => {
+                  const active = p === page;
+                  return (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => goToPage(p)}
+                      aria-current={active ? "page" : undefined}
+                      className={`h-8 min-w-8 cursor-pointer rounded-lg border px-2.5 font-mono text-xs font-semibold transition-colors ${
+                        active
+                          ? "border-teal-500 bg-teal-600 text-white"
+                          : "border-[#272d40] bg-[#131722] text-slate-300 hover:border-[#37405c] hover:text-white"
+                      }`}
+                    >
+                      {p}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <Button
+                type="button"
+                variant="default"
+                size="sm"
+                disabled={page >= totalPages || searching}
+                onClick={() => goToPage(page + 1)}
+              >
+                <span>Next</span>
+                <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Button>
+            </div>
+          </div>
+        )}
       </Panel>
+      </div>
     </div>
   );
 }

@@ -263,6 +263,10 @@ export async function GET(request: Request) {
     const query = String(url.searchParams.get("query") || "").trim();
     const loader = String(url.searchParams.get("loader") || "").trim().toLowerCase();
     const gameVersion = String(url.searchParams.get("gameVersion") || "").trim();
+    const pageSize = 24;
+    const rawPage = Number(url.searchParams.get("page") || "1");
+    const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1;
+    const offset = (page - 1) * pageSize;
 
     if (source === "modrinth") {
       const facets: string[][] = [
@@ -276,7 +280,8 @@ export async function GET(request: Request) {
       }
 
       const params = new URLSearchParams({
-        limit: "24",
+        limit: String(pageSize),
+        offset: String(offset),
         index: query ? "relevance" : "downloads",
         facets: JSON.stringify(facets),
       });
@@ -290,7 +295,8 @@ export async function GET(request: Request) {
       if (!res.ok) {
         return NextResponse.json({ error: "Modrinth search failed" }, { status: 502 });
       }
-      const data = (await res.json()) as { hits?: ModrinthHit[] };
+      const data = (await res.json()) as { hits?: ModrinthHit[]; total_hits?: number };
+      const totalPages = Math.max(1, Math.ceil((data.total_hits || 0) / pageSize));
       const plugins: CatalogPlugin[] = (data.hits || []).map((hit) => ({
         id: hit.project_id,
         source: "modrinth",
@@ -303,11 +309,14 @@ export async function GET(request: Request) {
         categories: (hit.display_categories || hit.categories || []).slice(0, 4),
         pageUrl: `https://modrinth.com/plugin/${hit.slug}`,
       }));
-      return NextResponse.json({ plugins });
+      return NextResponse.json({ plugins, page, totalPages });
     }
 
     if (source === "hangar") {
-      const hangarParams = new URLSearchParams({ limit: "24" });
+      const hangarParams = new URLSearchParams({
+        limit: String(pageSize),
+        offset: String(offset),
+      });
       if (query) {
         hangarParams.set("q", query);
       } else {
@@ -325,7 +334,8 @@ export async function GET(request: Request) {
       if (!res.ok) {
         return NextResponse.json({ error: "Hangar search failed" }, { status: 502 });
       }
-      const data = (await res.json()) as { result?: HangarProject[] };
+      const data = (await res.json()) as { result?: HangarProject[]; pagination?: { count?: number } };
+      const totalPages = Math.max(1, Math.ceil((data.pagination?.count || 0) / pageSize));
       const plugins: CatalogPlugin[] = (data.result || []).map((p) => {
         const owner = p.namespace?.owner || "PaperMC";
         const slug = p.namespace?.slug || p.name;
@@ -342,7 +352,7 @@ export async function GET(request: Request) {
           pageUrl: `https://hangar.papermc.io/${encodeURIComponent(owner)}/${encodeURIComponent(slug)}`,
         };
       });
-      return NextResponse.json({ plugins });
+      return NextResponse.json({ plugins, page, totalPages });
     }
 
     // CurseForge search (gameId=432 Minecraft, classId=5 Bukkit Plugins)
@@ -354,7 +364,8 @@ export async function GET(request: Request) {
     const cfParams = new URLSearchParams({
       gameId: "432",
       classId: "5",
-      pageSize: "24",
+      pageSize: String(pageSize),
+      index: String(offset),
       sortField: query ? "1" : "2",
       sortOrder: "desc",
     });
@@ -369,7 +380,8 @@ export async function GET(request: Request) {
     if (!res.ok) {
       return NextResponse.json({ error: "CurseForge search failed" }, { status: 502 });
     }
-    const cfData = (await res.json()) as { data?: CurseForgeMod[] };
+    const cfData = (await res.json()) as { data?: CurseForgeMod[]; pagination?: { totalCount?: number } };
+    const totalPages = Math.max(1, Math.ceil(Math.min(cfData.pagination?.totalCount || 0, 10000) / pageSize));
     const plugins: CatalogPlugin[] = (cfData.data || []).map((mod) => {
       const latestJar = mod.latestFiles?.find((f) => /\.jar$/i.test(f.fileName)) || mod.latestFiles?.[0];
       return {
@@ -395,7 +407,7 @@ export async function GET(request: Request) {
       };
     });
 
-    return NextResponse.json({ plugins });
+    return NextResponse.json({ plugins, page, totalPages });
   } catch {
     return NextResponse.json({ error: "Plugin catalog request failed" }, { status: 500 });
   }
