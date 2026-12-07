@@ -764,6 +764,7 @@ export function InteractiveNetworkTab({
   onPost: PanelPostFn;
 }) {
   const [busy, setBusy] = useState(false);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
 
   return (
     <div className="space-y-4">
@@ -845,6 +846,38 @@ export function InteractiveNetworkTab({
                         Make Primary
                       </Button>
                     )
+                  )}
+                  {canEdit && (
+                    <Button
+                      type="button"
+                      variant="default"
+                      size="sm"
+                      disabled={alloc.is_default || deletingId === alloc.id}
+                      title={
+                        alloc.is_default
+                          ? "Primary allocation cannot be deleted"
+                          : `Delete allocation ${full}`
+                      }
+                      aria-label={`Delete allocation ${full}`}
+                      onClick={() => {
+                        if (alloc.is_default) return;
+                        setDeletingId(alloc.id);
+                        void onPost({ op: "deleteAllocation", allocationId: alloc.id }).finally(() => {
+                          setDeletingId(null);
+                          onRefresh();
+                        });
+                      }}
+                    >
+                      {deletingId === alloc.id ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-rose-400" aria-hidden="true" />
+                      ) : (
+                        <Trash2
+                          className={`h-3.5 w-3.5 ${alloc.is_default ? "text-slate-600" : "text-rose-400"}`}
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span>Delete</span>
+                    </Button>
                   )}
                 </div>
               </div>

@@ -222,6 +222,7 @@ export async function POST(
       deleteSubuser: "users.manage",
       createAllocation: "users.manage",
       setPrimaryAllocation: "users.manage",
+      deleteAllocation: "users.manage",
       createSchedule: "users.manage",
       executeSchedule: "users.manage",
       deleteSchedule: "users.manage",
@@ -402,6 +403,14 @@ export async function POST(
           return NextResponse.json({ error: "Invalid allocation ID" }, { status: 400 });
         }
         await clientApiRequest(server, "POST", `/network/allocations/${allocId}/primary`, {});
+        return NextResponse.json({ ok: true });
+      }
+      case "deleteAllocation": {
+        const allocId = Number(body.allocationId);
+        if (!Number.isInteger(allocId) || allocId <= 0) {
+          return NextResponse.json({ error: "Invalid allocation ID" }, { status: 400 });
+        }
+        await clientApiRequest(server, "DELETE", `/network/allocations/${allocId}`);
         return NextResponse.json({ ok: true });
       }
       case "createSchedule": {
