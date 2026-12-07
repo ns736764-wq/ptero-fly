@@ -8,11 +8,11 @@ import {
   ChevronUp,
   Download,
   ExternalLink,
-  KeyRound,
   Loader2,
   Package,
   RefreshCw,
   Search,
+  ServerCog,
   Trash2,
 } from "lucide-react";
 import type { CatalogPlugin, CatalogVersion } from "@/app/api/plugins/catalog/route";
@@ -20,6 +20,14 @@ import { Badge, Button, Panel } from "./ui";
 import { formatFileSize, type ProviderItem } from "./workspace-views";
 
 type PanelPostFn = (body: Record<string, unknown>) => Promise<{ ok: boolean; error?: string; [k: string]: unknown }>;
+
+type PluginSource = "modrinth" | "hangar" | "curseforge";
+
+const SOURCE_LABELS: Record<PluginSource, string> = {
+  modrinth: "Modrinth",
+  hangar: "Hangar",
+  curseforge: "CurseForge",
+};
 
 function formatDownloads(n: number) {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
@@ -44,11 +52,10 @@ export function PluginsManager({
 }) {
   const [installedOpen, setInstalledOpen] = useState(false);
 
-  const [source, setSource] = useState<"modrinth" | "curseforge">("modrinth");
+  const [source, setSource] = useState<PluginSource>("modrinth");
   const [query, setQuery] = useState("");
   const [loader, setLoader] = useState("paper");
   const [gameVersion, setGameVersion] = useState("");
-  const [cfKey, setCfKey] = useState("");
 
   const [results, setResults] = useState<CatalogPlugin[]>([]);
   const [searching, setSearching] = useState(true);
@@ -76,10 +83,6 @@ export function PluginsManager({
 
   useEffect(() => {
     let cancelled = false;
-    try {
-      const saved = window.localStorage.getItem("ptero_cf_api_key");
-      if (saved) queueMicrotask(() => !cancelled && setCfKey(saved));
-    } catch {}
 
     void fetch("/api/plugins/catalog?action=search&source=modrinth&loader=paper", { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : null))
@@ -101,11 +104,10 @@ export function PluginsManager({
 
   const runSearch = useCallback(
     async (
-      nextSource = source,
+      nextSource: PluginSource = source,
       nextQuery = query,
       nextLoader = loader,
-      nextVersion = gameVersion,
-      overrideCfKey = cfKey
+      nextVersion = gameVersion
     ) => {
       setSearching(true);
       setCatalogError(null);
@@ -119,13 +121,7 @@ export function PluginsManager({
         if (nextLoader) params.set("loader", nextLoader);
         if (nextVersion) params.set("gameVersion", nextVersion);
 
-        const headers: HeadersInit = {};
-        if (nextSource === "curseforge" && overrideCfKey.trim()) {
-          headers["x-curseforge-key"] = overrideCfKey.trim();
-        }
-
         const res = await fetch(`/api/plugins/catalog?${params.toString()}`, {
-          headers,
           cache: "no-store",
         });
         const data = (await res.json()) as {
@@ -151,7 +147,7 @@ export function PluginsManager({
         setSearching(false);
       }
     },
-    [cfKey, gameVersion, loader, query, source]
+    [gameVersion, loader, query, source]
   );
 
   async function installFile(pluginKey: string, downloadUrl: string | null, filename: string) {
@@ -195,11 +191,7 @@ export function PluginsManager({
       });
       if (loader) params.set("loader", loader);
       if (gameVersion) params.set("gameVersion", gameVersion);
-      const headers: HeadersInit = {};
-      if (plugin.source === "curseforge" && cfKey.trim()) {
-        headers["x-curseforge-key"] = cfKey.trim();
-      }
-      const res = await fetch(`/api/plugins/catalog?${params.toString()}`, { headers, cache: "no-store" });
+      const res = await fetch(`/api/plugins/catalog?${params.toString()}`, { cache: "no-store" });
       const data = (await res.json()) as { versions?: CatalogVersion[]; error?: string };
       const first = data.versions?.find((v) => v.downloadUrl) || data.versions?.[0];
       if (!first || !first.downloadUrl) {
@@ -224,11 +216,7 @@ export function PluginsManager({
       });
       if (loader) params.set("loader", loader);
       if (gameVersion) params.set("gameVersion", gameVersion);
-      const headers: HeadersInit = {};
-      if (plugin.source === "curseforge" && cfKey.trim()) {
-        headers["x-curseforge-key"] = cfKey.trim();
-      }
-      const res = await fetch(`/api/plugins/catalog?${params.toString()}`, { headers, cache: "no-store" });
+      const res = await fetch(`/api/plugins/catalog?${params.toString()}`, { cache: "no-store" });
       const data = (await res.json()) as { versions?: CatalogVersion[] };
       setVersionPicker({ plugin, versions: data.versions || [], loading: false });
     } catch {
@@ -368,7 +356,7 @@ export function PluginsManager({
           </div>
 
           <div className="inline-flex rounded-xl border border-[#272d40] bg-[#07090f] p-1">
-            {(["modrinth", "curseforge"] as const).map((src) => {
+            {(["modrinth", "hangar", "curseforge"] as const).map((src) => {
               const active = source === src;
               return (
                 <button
@@ -376,13 +364,13 @@ export function PluginsManager({
                   type="button"
                   onClick={() => {
                     setSource(src);
-                    void runSearch(src, query, loader, gameVersion, cfKey);
+                    void runSearch(src, query, loader, gameVersion);
                   }}
-                  className={`cursor-pointer rounded-lg px-3.5 py-1.5 text-xs font-semibold capitalize transition-colors ${
+                  className={`cursor-pointer rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
                     active ? "bg-teal-600 text-white" : "text-slate-300 hover:text-white"
                   }`}
                 >
-                  {src === "modrinth" ? "Modrinth" : "CurseForge"}
+                  {SOURCE_LABELS[src]}
                 </button>
               );
             })}
@@ -393,7 +381,7 @@ export function PluginsManager({
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            void runSearch(source, query, loader, gameVersion, cfKey);
+            void runSearch(source, query, loader, gameVersion);
           }}
           className="grid grid-cols-1 gap-2.5 md:grid-cols-12"
         >
@@ -402,7 +390,7 @@ export function PluginsManager({
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder={`Search ${source === "modrinth" ? "Modrinth" : "CurseForge"} plugins (e.g. LuckPerms, EssentialsX, Chunky)…`}
+              placeholder={`Search ${SOURCE_LABELS[source]} plugins (e.g. LuckPerms, EssentialsX, ViaVersion)…`}
               className="h-10 w-full bg-transparent text-sm text-white placeholder:text-slate-500 focus:outline-none"
             />
           </div>
@@ -412,7 +400,7 @@ export function PluginsManager({
             onChange={(e) => {
               const next = e.target.value;
               setLoader(next);
-              void runSearch(source, query, next, gameVersion, cfKey);
+              void runSearch(source, query, next, gameVersion);
             }}
             aria-label="Plugin loader"
             className="h-10 cursor-pointer rounded-xl border border-[#272d40] bg-[#07090f] px-3 text-xs text-white md:col-span-2"
@@ -432,7 +420,7 @@ export function PluginsManager({
             onChange={(e) => {
               const next = e.target.value;
               setGameVersion(next);
-              void runSearch(source, query, loader, next, cfKey);
+              void runSearch(source, query, loader, next);
             }}
             aria-label="Minecraft version"
             className="h-10 cursor-pointer rounded-xl border border-[#272d40] bg-[#07090f] px-3 text-xs text-white md:col-span-2"
@@ -453,38 +441,40 @@ export function PluginsManager({
           </Button>
         </form>
 
-        {/* CurseForge API Key Prompt if not configured on server */}
+        {/* CurseForge Server Configuration Notice */}
         {source === "curseforge" && needsCfKey && (
           <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-4 text-xs">
             <div className="flex items-center gap-2 font-semibold text-amber-200">
-              <KeyRound className="h-4 w-4" aria-hidden="true" />
-              <span>CurseForge API Key Required</span>
+              <ServerCog className="h-4 w-4" aria-hidden="true" />
+              <span>CurseForge Pending Server Key</span>
             </div>
             <p className="mt-1 text-amber-100/80">
-              CurseForge requires an API key (<code className="font-mono">CURSEFORGE_API_KEY</code>). Paste your free CurseForge Studio API key below to browse and install CurseForge plugins:
+              CurseForge is enabled as soon as the site owner sets <code className="font-mono">CURSEFORGE_API_KEY</code> in Vercel Environment Variables. Users do not need an API key — in the meantime, use <strong>Modrinth</strong> or <strong>Hangar</strong> below.
             </p>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                try {
-                  window.localStorage.setItem("ptero_cf_api_key", cfKey.trim());
-                } catch {}
-                void runSearch("curseforge", query, loader, gameVersion, cfKey.trim());
-              }}
-              className="mt-3 flex flex-col gap-2 sm:flex-row"
-            >
-              <input
-                type="password"
-                value={cfKey}
-                onChange={(e) => setCfKey(e.target.value)}
-                placeholder="$2a$10$..."
-                required
-                className="h-9 flex-1 rounded-lg border border-[#272d40] bg-[#07090f] px-3 font-mono text-xs text-white"
-              />
-              <Button type="submit" variant="teal" size="sm" className="h-9">
-                Save &amp; Load CurseForge
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="teal"
+                size="sm"
+                onClick={() => {
+                  setSource("hangar");
+                  void runSearch("hangar", query, loader, gameVersion);
+                }}
+              >
+                Browse Hangar
               </Button>
-            </form>
+              <Button
+                type="button"
+                variant="default"
+                size="sm"
+                onClick={() => {
+                  setSource("modrinth");
+                  void runSearch("modrinth", query, loader, gameVersion);
+                }}
+              >
+                Browse Modrinth
+              </Button>
+            </div>
           </div>
         )}
 
@@ -559,7 +549,7 @@ export function PluginsManager({
         {searching ? (
           <div className="flex items-center justify-center gap-2 py-12 text-sm text-slate-400">
             <Loader2 className="h-5 w-5 animate-spin text-teal-300" aria-hidden="true" />
-            <span>Searching {source === "modrinth" ? "Modrinth" : "CurseForge"}…</span>
+            <span>Searching {SOURCE_LABELS[source]}…</span>
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">

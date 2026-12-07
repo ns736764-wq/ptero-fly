@@ -4,7 +4,7 @@ export const dynamic = "force-dynamic";
 
 export type CatalogPlugin = {
   id: string;
-  source: "modrinth" | "curseforge";
+  source: "modrinth" | "curseforge" | "hangar";
   slug: string;
   title: string;
   description: string;
@@ -81,9 +81,44 @@ type CurseForgeMod = {
 
 const pluginLoaders = ["paper", "spigot", "bukkit", "purpur", "folia", "velocity", "bungeecord"];
 
+function mapHangarPlatform(loader: string): string | null {
+  if (loader === "velocity") return "VELOCITY";
+  if (loader === "bungeecord") return "WATERFALL";
+  if (["paper", "spigot", "bukkit", "purpur", "folia"].includes(loader)) return "PAPER";
+  return null;
+}
+
+type HangarProject = {
+  id: number;
+  name: string;
+  description?: string;
+  category?: string;
+  avatarUrl?: string | null;
+  namespace?: { owner?: string; slug?: string };
+  stats?: { downloads?: number };
+  settings?: { tags?: string[] };
+};
+
+type HangarVersion = {
+  id: number;
+  name: string;
+  createdAt: string;
+  downloads?: Record<
+    string,
+    {
+      fileInfo?: { name?: string } | null;
+      externalUrl?: string | null;
+      downloadUrl?: string | null;
+    }
+  >;
+  platformDependenciesFormatted?: Record<string, string[]>;
+};
+
 export async function GET(request: Request) {
   const url = new URL(request.url);
-  const source = url.searchParams.get("source") === "curseforge" ? "curseforge" : "modrinth";
+  const rawSource = url.searchParams.get("source");
+  const source: "modrinth" | "curseforge" | "hangar" =
+    rawSource === "curseforge" ? "curseforge" : rawSource === "hangar" ? "hangar" : "modrinth";
   const action = url.searchParams.get("action") || "search";
 
   try {
@@ -137,8 +172,52 @@ export async function GET(request: Request) {
         return NextResponse.json({ versions });
       }
 
+      if (source === "hangar") {
+        const hangarParams = new URLSearchParams({ limit: "25" });
+        const platform = mapHangarPlatform(loader);
+        if (platform) hangarParams.set("platform", platform);
+
+        const res = await fetch(
+          `https://hangar.papermc.io/api/v1/projects/${encodeURIComponent(projectId)}/versions?${hangarParams.toString()}`,
+          {
+            headers: { Accept: "application/json", "User-Agent": "Ptero-fly/1.0" },
+            signal: AbortSignal.timeout(8000),
+            cache: "no-store",
+          }
+        );
+        if (!res.ok) {
+          return NextResponse.json({ error: "Failed to fetch Hangar versions" }, { status: 502 });
+        }
+        const payload = (await res.json()) as { result?: HangarVersion[] };
+        const versions: CatalogVersion[] = (payload.result || [])
+          .map((v) => {
+            const entries = Object.entries(v.downloads || {});
+            const preferred =
+              (platform && v.downloads?.[platform] ? [platform, v.downloads[platform]] : null) ||
+              entries.find(([, d]) => Boolean(d.downloadUrl)) ||
+              entries[0];
+            if (!preferred) return null;
+            const [platKey, dl] = preferred as [string, NonNullable<HangarVersion["downloads"]>[string]];
+            const downloadUrl = dl.downloadUrl || dl.externalUrl || null;
+            const filename = dl.fileInfo?.name || `${projectId}-${v.name}.jar`;
+            const gameVersions = v.platformDependenciesFormatted?.[platKey] || [];
+            return {
+              id: String(v.id),
+              name: v.name,
+              versionNumber: v.name,
+              filename,
+              downloadUrl,
+              gameVersions,
+              loaders: Object.keys(v.downloads || {}).map((k) => k.toLowerCase()),
+              publishedAt: v.createdAt,
+            };
+          })
+          .filter((v): v is CatalogVersion => Boolean(v && v.downloadUrl));
+        return NextResponse.json({ versions });
+      }
+
       // CurseForge versions
-      const cfKey = process.env.CURSEFORGE_API_KEY || request.headers.get("x-curseforge-key") || "";
+      const cfKey = process.env.CURSEFORGE_API_KEY || "";
       if (!cfKey) {
         return NextResponse.json({ error: "CurseForge API key required", needsKey: true }, { status: 400 });
       }
@@ -227,8 +306,47 @@ export async function GET(request: Request) {
       return NextResponse.json({ plugins });
     }
 
+    if (source === "hangar") {
+      const hangarParams = new URLSearchParams({ limit: "24" });
+      if (query) {
+        hangarParams.set("q", query);
+      } else {
+        hangarParams.set("sort", "-downloads");
+      }
+      const platform = mapHangarPlatform(loader);
+      if (platform) hangarParams.set("platform", platform);
+      if (gameVersion) hangarParams.set("version", gameVersion);
+
+      const res = await fetch(`https://hangar.papermc.io/api/v1/projects?${hangarParams.toString()}`, {
+        headers: { Accept: "application/json", "User-Agent": "Ptero-fly/1.0" },
+        signal: AbortSignal.timeout(8000),
+        cache: "no-store",
+      });
+      if (!res.ok) {
+        return NextResponse.json({ error: "Hangar search failed" }, { status: 502 });
+      }
+      const data = (await res.json()) as { result?: HangarProject[] };
+      const plugins: CatalogPlugin[] = (data.result || []).map((p) => {
+        const owner = p.namespace?.owner || "PaperMC";
+        const slug = p.namespace?.slug || p.name;
+        return {
+          id: slug,
+          source: "hangar",
+          slug,
+          title: p.name,
+          description: p.description || "",
+          author: owner,
+          downloads: p.stats?.downloads ?? 0,
+          iconUrl: p.avatarUrl || null,
+          categories: [p.category, ...(p.settings?.tags || [])].filter((c): c is string => Boolean(c)).slice(0, 4),
+          pageUrl: `https://hangar.papermc.io/${encodeURIComponent(owner)}/${encodeURIComponent(slug)}`,
+        };
+      });
+      return NextResponse.json({ plugins });
+    }
+
     // CurseForge search (gameId=432 Minecraft, classId=5 Bukkit Plugins)
-    const cfKey = process.env.CURSEFORGE_API_KEY || request.headers.get("x-curseforge-key") || "";
+    const cfKey = process.env.CURSEFORGE_API_KEY || "";
     if (!cfKey) {
       return NextResponse.json({ plugins: [], needsKey: true });
     }
