@@ -21,6 +21,10 @@ export type AccountSnapshot = {
   account: PteroAccountInfo | null;
   sshKeys: PteroSshKey[] | null;
   accountActivity: ActivityItem[] | null;
+  activityPagination?: {
+    total_pages?: number;
+    current_page?: number;
+  } | null;
   errors?: {
     account?: string;
     sshKeys?: string;
@@ -40,6 +44,7 @@ function formatAccountEvent(event: string, properties?: Record<string, unknown>)
     "auth:fail": { label: "Failed log in", tone: "red" },
     "user:account.email-changed": { label: "Updated account email", tone: "amber" },
     "user:account.password-changed": { label: "Changed password", tone: "amber" },
+    "user:user.create": { label: "Created panel account / user", tone: "teal" },
     "user:two-factor.create": { label: "Enabled two-factor auth", tone: "green" },
     "user:two-factor.delete": { label: "Disabled two-factor auth", tone: "red" },
     "user:api-key.create": {
@@ -69,6 +74,8 @@ export function InteractiveAccountTab({
   data,
   loading,
   canManage,
+  activityPage = 1,
+  onActivityPageChange,
   onRefresh,
   onPost,
 }: {
@@ -76,11 +83,14 @@ export function InteractiveAccountTab({
   data: AccountSnapshot | null;
   loading: boolean;
   canManage: boolean;
+  activityPage?: number;
+  onActivityPageChange?: (nextPage: number) => void;
   onRefresh: () => void;
   onPost: PanelPostFn;
 }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ text: string; tone: "ok" | "err" } | null>(null);
+  const [activityFilter, setActivityFilter] = useState("");
 
   // Email & password update state
   const [newEmail, setNewEmail] = useState("");
@@ -584,12 +594,21 @@ export function InteractiveAccountTab({
 
       {/* Account Activity Log */}
       <Panel>
-        <div className="flex items-center justify-between gap-2 border-b border-[#23283b] pb-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#23283b] pb-3">
           <div className="flex items-center gap-2">
             <Activity className="h-4 w-4 text-orange-300" aria-hidden="true" />
             <h2 className="text-sm font-semibold text-white">Account Activity Log</h2>
           </div>
-          <span className="font-mono text-xs text-slate-400 tabular-nums">{accountActivity.length} events</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              aria-label="Filter account activity"
+              value={activityFilter}
+              onChange={(e) => setActivityFilter(e.target.value)}
+              placeholder="Filter event or IP…"
+              className="h-8 w-44 rounded-lg border border-[#272d40] bg-[#07090f] px-2.5 text-xs text-white placeholder:text-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+            />
+            <span className="font-mono text-xs text-slate-400 tabular-nums">{accountActivity.length} events</span>
+          </div>
         </div>
 
         {data?.errors?.accountActivity && (
@@ -599,32 +618,69 @@ export function InteractiveAccountTab({
         {accountActivity.length === 0 ? (
           <p className="mt-3 text-xs text-slate-500">No recent account security events recorded.</p>
         ) : (
-          <ul className="mt-3 divide-y divide-[#1f2436] overflow-hidden rounded-xl border border-[#23283b] bg-[#090b12]/90">
-            {accountActivity.slice(0, 25).map((item, idx) => {
-              const a = item.attributes;
-              const parsed = formatAccountEvent(a.event, a.properties);
-              const actor = a.relationships?.actor?.attributes?.username || profile?.username;
-              return (
-                <li
-                  key={`${a.event}-${a.timestamp}-${idx}`}
-                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs"
-                >
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      {actor && <span className="font-semibold text-white">{actor}</span>}
-                      <Badge tone={parsed.tone}>{a.event}</Badge>
-                    </div>
-                    <p className="mt-1 text-slate-300">{parsed.label}</p>
-                    {parsed.detail && <p className="font-mono text-[11px] text-slate-500">{parsed.detail}</p>}
-                  </div>
-                  <div className="text-right text-slate-400 tabular-nums">
-                    {a.ip && <p className="font-mono">{a.ip}</p>}
-                    <p>{new Date(a.timestamp).toLocaleString()}</p>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+          <>
+            <ul className="mt-3 divide-y divide-[#1f2436] overflow-hidden rounded-xl border border-[#23283b] bg-[#090b12]/90">
+              {accountActivity
+                .filter((item) => {
+                  const q = activityFilter.trim().toLowerCase();
+                  if (!q) return true;
+                  const a = item.attributes;
+                  return a.event.toLowerCase().includes(q) || (a.ip || "").toLowerCase().includes(q);
+                })
+                .slice(0, 30)
+                .map((item, idx) => {
+                  const a = item.attributes;
+                  const parsed = formatAccountEvent(a.event, a.properties);
+                  const actor = a.relationships?.actor?.attributes?.username || profile?.username;
+                  return (
+                    <li
+                      key={`${a.event}-${a.timestamp}-${idx}`}
+                      className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {actor && <span className="font-semibold text-white">{actor}</span>}
+                          <Badge tone={parsed.tone}>{a.event}</Badge>
+                        </div>
+                        <p className="mt-1 text-slate-300">{parsed.label}</p>
+                        {parsed.detail && <p className="font-mono text-[11px] text-slate-500">{parsed.detail}</p>}
+                      </div>
+                      <div className="text-right text-slate-400 tabular-nums">
+                        {a.ip && <p className="font-mono">{a.ip}</p>}
+                        <p>{new Date(a.timestamp).toLocaleString()}</p>
+                      </div>
+                    </li>
+                  );
+                })}
+            </ul>
+            {onActivityPageChange && (data?.activityPagination?.total_pages ?? 1) > 1 && (
+              <div className="mt-3 flex items-center justify-between text-xs text-slate-400">
+                <span>
+                  Page {activityPage} of {data?.activityPagination?.total_pages}
+                </span>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="default"
+                    size="sm"
+                    disabled={loading || activityPage <= 1}
+                    onClick={() => onActivityPageChange(activityPage - 1)}
+                  >
+                    Previous
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="default"
+                    size="sm"
+                    disabled={loading || activityPage >= (data?.activityPagination?.total_pages ?? 1)}
+                    onClick={() => onActivityPageChange(activityPage + 1)}
+                  >
+                    Next
+                  </Button>
+                </div>
+              </div>
+            )}
+          </>
         )}
       </Panel>
     </div>

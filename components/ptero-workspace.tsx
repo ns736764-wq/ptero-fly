@@ -192,6 +192,7 @@ export function PteroWorkspace({
   const [subusers, setSubusers] = useState<SubuserItem[] | null>(null);
   const [databases, setDatabases] = useState<DatabaseItem[] | null>(null);
   const [accountData, setAccountData] = useState<AccountSnapshot | null>(null);
+  const [accountActivityPage, setAccountActivityPage] = useState(1);
   const [activityPage, setActivityPage] = useState(1);
   const [activityTotalPages, setActivityTotalPages] = useState(1);
   const [tabLoading, setTabLoading] = useState(false);
@@ -333,12 +334,13 @@ export function PteroWorkspace({
           }
         });
       } else if (next === "account" && canManage && accountData === null) {
-        void fetchTabView("account").then((d) => {
+        void fetchTabView("account", `&page=${accountActivityPage}`).then((d) => {
           if (d) {
             setAccountData({
               account: d.account ?? null,
               sshKeys: d.sshKeys ?? null,
               accountActivity: d.accountActivity ?? null,
+              activityPagination: d.activityPagination ?? null,
               errors: d.errors,
             });
           }
@@ -346,6 +348,7 @@ export function PteroWorkspace({
       }
     },
     [
+      accountActivityPage,
       accountData,
       activeServer.hasToken,
       activeServer.id,
@@ -991,6 +994,14 @@ export function PteroWorkspace({
             </div>
           )}
 
+          {sidebarOpen && (meta?.attributes?.is_suspended || meta?.attributes?.is_installing) && (
+            <div className="mb-4 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200">
+              {meta?.attributes?.is_suspended
+                ? "This server is currently suspended by the host provider. Some power or file actions may be restricted."
+                : "Server installation / reinstall is currently in progress. Watch the Console for live [Install] output."}
+            </div>
+          )}
+
           {activeTab === "home" && (
             <div key="home" className="ptero-page-enter space-y-6">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1192,6 +1203,21 @@ export function PteroWorkspace({
                         className="cursor-pointer rounded-md border border-[#23283b] bg-[#121623] px-2 py-0.5 text-[11px] text-slate-300 hover:border-orange-500/45 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
                       >
                         Clear
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const blob = new Blob([logs.join("\n")], { type: "text/plain;charset=utf-8" });
+                          const dl = URL.createObjectURL(blob);
+                          const a = document.createElement("a");
+                          a.href = dl;
+                          a.download = `${activeServer.identifier}-console.txt`;
+                          a.click();
+                          URL.revokeObjectURL(dl);
+                        }}
+                        className="cursor-pointer rounded-md border border-[#23283b] bg-[#121623] px-2 py-0.5 text-[11px] text-slate-300 hover:border-orange-500/45 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+                      >
+                        Export Logs
                       </button>
                       <button
                         type="button"
@@ -1433,6 +1459,7 @@ export function PteroWorkspace({
           {activeTab === "databases" && (
             <InteractiveDatabasesTab
               databases={databases}
+              databaseLimit={meta?.attributes?.feature_limits?.databases ?? null}
               loading={tabLoading}
               canManage={canManage}
               onRefresh={() => {
@@ -1472,6 +1499,7 @@ export function PteroWorkspace({
           {activeTab === "network" && (
             <InteractiveNetworkTab
               allocations={allocations}
+              allocationLimit={meta?.attributes?.feature_limits?.allocations ?? null}
               address={resolvedAddress}
               loading={tabLoading}
               canEdit={canManage}
@@ -1531,13 +1559,29 @@ export function PteroWorkspace({
               data={accountData}
               loading={tabLoading}
               canManage={canManage}
-              onRefresh={() => {
-                void fetchTabView("account").then((d) => {
+              activityPage={accountActivityPage}
+              onActivityPageChange={(nextPage) => {
+                setAccountActivityPage(nextPage);
+                void fetchTabView("account", `&page=${nextPage}`).then((d) => {
                   if (d) {
                     setAccountData({
                       account: d.account ?? null,
                       sshKeys: d.sshKeys ?? null,
                       accountActivity: d.accountActivity ?? null,
+                      activityPagination: d.activityPagination ?? null,
+                      errors: d.errors,
+                    });
+                  }
+                });
+              }}
+              onRefresh={() => {
+                void fetchTabView("account", `&page=${accountActivityPage}`).then((d) => {
+                  if (d) {
+                    setAccountData({
+                      account: d.account ?? null,
+                      sshKeys: d.sshKeys ?? null,
+                      accountActivity: d.accountActivity ?? null,
+                      activityPagination: d.activityPagination ?? null,
                       errors: d.errors,
                     });
                   }

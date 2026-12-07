@@ -69,6 +69,7 @@ const viewPermissions: Record<string, Permission> = {
   backups: "backups.view",
   backupDownload: "backups.view",
   backupDetails: "backups.view",
+  scheduleDetails: "server.view",
   databases: "users.manage",
   subusers: "users.manage",
   permissions: "users.manage",
@@ -333,18 +334,30 @@ export async function GET(
       return NextResponse.json({ backup: data || null });
     }
 
+    if (view === "scheduleDetails") {
+      const scheduleId = Number(url.searchParams.get("scheduleId"));
+      if (!Number.isInteger(scheduleId) || scheduleId <= 0) {
+        return NextResponse.json({ error: "Invalid schedule ID" }, { status: 400 });
+      }
+      const data = await clientApi(server, `/schedules/${scheduleId}`);
+      return NextResponse.json({ schedule: data || null });
+    }
+
     if (view === "account") {
+      const pageRaw = Number(url.searchParams.get("page") || "1");
+      const page = Number.isInteger(pageRaw) && pageRaw >= 1 && pageRaw <= 50 ? pageRaw : 1;
       const [profileRes, sshRes, activityRes] = await Promise.allSettled([
         clientAccountApiRequest(server, "GET", "/account"),
         clientAccountApiRequest(server, "GET", "/account/ssh-keys"),
-        clientAccountApiRequest(server, "GET", "/account/activity?include=actor&per_page=30").catch(() =>
-          clientAccountApiRequest(server, "GET", "/account/activity?per_page=30")
+        clientAccountApiRequest(server, "GET", `/account/activity?include=actor&per_page=30&page=${page}`).catch(() =>
+          clientAccountApiRequest(server, "GET", `/account/activity?per_page=30&page=${page}`)
         ),
       ]);
       return NextResponse.json({
         account: profileRes.status === "fulfilled" ? profileRes.value?.attributes || null : null,
         sshKeys: sshRes.status === "fulfilled" ? sshRes.value?.data || [] : null,
         accountActivity: activityRes.status === "fulfilled" ? activityRes.value?.data || [] : null,
+        activityPagination: activityRes.status === "fulfilled" ? activityRes.value?.meta?.pagination || null : null,
         errors: {
           ...(profileRes.status === "rejected" ? { account: readablePanelError(profileRes.reason, "Account endpoint failed") } : {}),
           ...(sshRes.status === "rejected" ? { sshKeys: readablePanelError(sshRes.reason, "SSH keys unavailable") } : {}),

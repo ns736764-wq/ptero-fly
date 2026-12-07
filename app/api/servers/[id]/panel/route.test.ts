@@ -17,7 +17,7 @@ beforeEach(() => {
 });
 
 it.each([
-  ["overview", "server.view"], ["bootstrap", "server.view"], ["schedules", "server.view"],
+  ["overview", "server.view"], ["bootstrap", "server.view"], ["schedules", "server.view"], ["scheduleDetails", "server.view"],
   ["activity", "server.view"], ["network", "server.view"], ["logs", "console.view"],
   ["files", "files.view"], ["fileContent", "files.view"], ["plugins", "files.view"],
   ["backups", "backups.view"], ["backupDownload", "backups.view"], ["backupDetails", "backups.view"],

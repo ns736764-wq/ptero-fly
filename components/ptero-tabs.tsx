@@ -116,6 +116,9 @@ export function InteractiveFilesTab({
   const [pullFilename, setPullFilename] = useState("");
   const [chmodTarget, setChmodTarget] = useState<string | null>(null);
   const [chmodMode, setChmodMode] = useState("0755");
+  const [batchChmodOpen, setBatchChmodOpen] = useState(false);
+  const [batchChmodMode, setBatchChmodMode] = useState("0755");
+  const [dragActive, setDragActive] = useState(false);
   const [feedback, setFeedback] = useState<{ text: string; tone: "ok" | "err" } | null>(null);
   const uploadInputRef = useRef<HTMLInputElement>(null);
 
@@ -175,8 +178,7 @@ export function InteractiveFilesTab({
     }
   }
 
-  async function handleUploadFiles(e: React.ChangeEvent<HTMLInputElement>) {
-    const fileList = e.target.files;
+  async function uploadFileList(fileList: FileList) {
     if (!fileList || fileList.length === 0) return;
     setUploading(true);
     setFeedback(null);
@@ -207,6 +209,10 @@ export function InteractiveFilesTab({
       setUploading(false);
       if (uploadInputRef.current) uploadInputRef.current.value = "";
     }
+  }
+
+  async function handleUploadFiles(e: React.ChangeEvent<HTMLInputElement>) {
+    if (e.target.files) await uploadFileList(e.target.files);
   }
 
   async function handleSaveFile() {
@@ -355,6 +361,27 @@ export function InteractiveFilesTab({
     }
   }
 
+  async function handleBatchChmod(e: React.FormEvent) {
+    e.preventDefault();
+    if (selectedFiles.length === 0 || !batchChmodMode.trim()) return;
+    setSaving(true);
+    setFeedback(null);
+    const res = await onPost({
+      op: "chmodFiles",
+      root: dir,
+      files: selectedFiles.map((file) => ({ file, mode: batchChmodMode.trim() })),
+    });
+    setSaving(false);
+    if (res.ok) {
+      setFeedback({ text: `Updated permissions on ${selectedFiles.length} item(s) to ${batchChmodMode.trim()}.`, tone: "ok" });
+      setBatchChmodOpen(false);
+      setSelectedFiles([]);
+      onRefresh();
+    } else {
+      setFeedback({ text: res.error || "Failed to update permissions", tone: "err" });
+    }
+  }
+
   async function handleDecompress(file: string) {
     setSaving(true);
     setFeedback(null);
@@ -406,7 +433,23 @@ export function InteractiveFilesTab({
   }
 
   return (
-    <div className="space-y-4">
+    <div
+      onDragOver={(e) => {
+        if (!canEdit) return;
+        e.preventDefault();
+        setDragActive(true);
+      }}
+      onDragLeave={() => setDragActive(false)}
+      onDrop={(e) => {
+        if (!canEdit) return;
+        e.preventDefault();
+        setDragActive(false);
+        if (e.dataTransfer?.files?.length) {
+          void uploadFileList(e.dataTransfer.files);
+        }
+      }}
+      className={`space-y-4 rounded-2xl transition-colors ${dragActive ? "ring-2 ring-orange-400/70 bg-orange-500/5 p-2" : ""}`}
+    >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1 font-mono text-sm text-slate-300">
           <button
@@ -494,32 +537,62 @@ export function InteractiveFilesTab({
       )}
 
       {canEdit && selectedFiles.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-orange-500/35 bg-[#121622] px-4 py-2.5 text-xs">
-          <span className="font-medium text-white">{selectedFiles.length} item(s) selected</span>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" variant="default" size="sm" disabled={saving} onClick={() => void handleCompressSelected()}>
-              <FolderArchive className="h-3.5 w-3.5 text-orange-300" aria-hidden="true" />
-              <span>Compress</span>
-            </Button>
-            {confirmBulkDelete ? (
-              <>
-                <Button type="button" variant="danger" size="sm" disabled={saving} onClick={() => void handleDelete(selectedFiles)}>
-                  Confirm Delete ({selectedFiles.length})
-                </Button>
-                <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmBulkDelete(false)}>
-                  Cancel
-                </Button>
-              </>
-            ) : (
-              <Button type="button" variant="danger" size="sm" disabled={saving} onClick={() => setConfirmBulkDelete(true)}>
-                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Delete Selected</span>
+        <div className="space-y-2 rounded-xl border border-orange-500/35 bg-[#121622] px-4 py-2.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-medium text-white">{selectedFiles.length} item(s) selected</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" variant="default" size="sm" disabled={saving} onClick={() => void handleCompressSelected()}>
+                <FolderArchive className="h-3.5 w-3.5 text-orange-300" aria-hidden="true" />
+                <span>Compress</span>
               </Button>
-            )}
-            <Button type="button" variant="ghost" size="sm" onClick={() => setSelectedFiles([])}>
-              Clear
-            </Button>
+              <Button type="button" variant="default" size="sm" disabled={saving} onClick={() => setBatchChmodOpen((v) => !v)}>
+                <Shield className="h-3.5 w-3.5 text-orange-300" aria-hidden="true" />
+                <span>Batch Chmod</span>
+              </Button>
+              {confirmBulkDelete ? (
+                <>
+                  <Button type="button" variant="danger" size="sm" disabled={saving} onClick={() => void handleDelete(selectedFiles)}>
+                    Confirm Delete ({selectedFiles.length})
+                  </Button>
+                  <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmBulkDelete(false)}>
+                    Cancel
+                  </Button>
+                </>
+              ) : (
+                <Button type="button" variant="danger" size="sm" disabled={saving} onClick={() => setConfirmBulkDelete(true)}>
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Delete Selected</span>
+                </Button>
+              )}
+              <Button type="button" variant="ghost" size="sm" onClick={() => { setSelectedFiles([]); setBatchChmodOpen(false); }}>
+                Clear
+              </Button>
+            </div>
           </div>
+          {batchChmodOpen && (
+            <form onSubmit={handleBatchChmod} className="flex flex-wrap items-center gap-2 border-t border-[#23283b] pt-2">
+              <span className="text-slate-300">Apply octal mode to {selectedFiles.length} items:</span>
+              <input
+                aria-label="Batch chmod octal mode"
+                value={batchChmodMode}
+                onChange={(e) => setBatchChmodMode(e.target.value)}
+                pattern="[0-7]{3,4}"
+                required
+                className="h-8 w-20 rounded-lg border border-[#272d40] bg-[#07090f] px-2 font-mono text-xs text-white"
+              />
+              {(["0755", "0644", "0700"] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setBatchChmodMode(m)}
+                  className="cursor-pointer rounded border border-[#272d40] bg-[#0b0e17] px-2 py-1 font-mono text-[11px] text-slate-300 hover:text-orange-300"
+                >
+                  {m}
+                </button>
+              ))}
+              <Button type="submit" variant="teal" size="sm" disabled={saving}>Apply</Button>
+            </form>
+          )}
         </div>
       )}
 
@@ -842,6 +915,8 @@ export function InteractiveBackupsTab({
   const [confirmDeleteUuid, setConfirmDeleteUuid] = useState<string | null>(null);
   const [confirmRestoreUuid, setConfirmRestoreUuid] = useState<string | null>(null);
   const [truncateRestore, setTruncateRestore] = useState(false);
+  const [inspectUuid, setInspectUuid] = useState<string | null>(null);
+  const [inspectData, setInspectData] = useState<ProviderItem["attributes"] | null>(null);
   const [msg, setMsg] = useState<{ text: string; tone: "ok" | "err" } | null>(null);
   const [nowMs, setNowMs] = useState<number>(0);
 
@@ -969,6 +1044,29 @@ export function InteractiveBackupsTab({
             ? "amber"
             : "green";
 
+  const quotaBlocked =
+    typeof backupLimit === "number" && (backupLimit === 0 || (backupLimit > 0 && (items?.length ?? 0) >= backupLimit));
+
+  async function handleInspectBackup(uuid: string) {
+    if (inspectUuid === uuid) {
+      setInspectUuid(null);
+      setInspectData(null);
+      return;
+    }
+    setInspectUuid(uuid);
+    setInspectData(null);
+    try {
+      const res = await fetch(
+        `/api/servers/${encodeURIComponent(serverId)}/panel?view=backupDetails&uuid=${encodeURIComponent(uuid)}`,
+        { cache: "no-store" }
+      );
+      const data = (await res.json()) as { backup?: { attributes?: ProviderItem["attributes"] } };
+      if (res.ok && data.backup?.attributes) {
+        setInspectData(data.backup.attributes);
+      }
+    } catch {}
+  }
+
   return (
     <Panel>
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#23283b] pb-4">
@@ -1083,6 +1181,14 @@ export function InteractiveBackupsTab({
         </div>
       )}
 
+      {canCreate && quotaBlocked && (
+        <div className="mt-3 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-200">
+          {backupLimit === 0
+            ? "Backup slots are disabled (0/0) on this server plan."
+            : `All ${backupLimit}/${backupLimit} backup slots are in use. Delete an older unlocked backup before creating or scheduling a new snapshot.`}
+        </div>
+      )}
+
       {canCreate && (
         <form onSubmit={handleCreate} className="mt-4 space-y-2">
           <div className="flex flex-col gap-2 sm:flex-row">
@@ -1091,19 +1197,28 @@ export function InteractiveBackupsTab({
               value={backupName}
               onChange={(e) => setBackupName(e.target.value)}
               placeholder="Backup label (e.g. Pre-plugin update)"
-              className="h-9 flex-1 rounded-lg border border-[#272d40] bg-[#07090f] px-3 text-sm text-white placeholder:text-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+              disabled={quotaBlocked}
+              className="h-9 flex-1 rounded-lg border border-[#272d40] bg-[#07090f] px-3 text-sm text-white placeholder:text-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 disabled:opacity-50"
             />
             <Button
               type="button"
               variant="default"
               size="sm"
               className="h-9 px-3"
+              disabled={quotaBlocked}
               onClick={() => setShowOptions((prev) => !prev)}
             >
               <Sliders className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Options</span>
             </Button>
-            <Button type="submit" variant="teal" size="sm" className="h-9 px-4" disabled={busy}>
+            <Button
+              type="submit"
+              variant="teal"
+              size="sm"
+              className="h-9 px-4"
+              disabled={busy || quotaBlocked}
+              title={quotaBlocked ? "Backup slot limit reached on plan" : undefined}
+            >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{busy ? "Working…" : "Create Backup"}</span>
             </Button>
@@ -1243,6 +1358,18 @@ export function InteractiveBackupsTab({
                   <div className="flex flex-wrap items-center gap-2">
                     {size && <span className="font-mono text-xs text-slate-400 tabular-nums">{size}</span>}
                     <Badge tone={tone}>{statusText}</Badge>
+                    {a.uuid && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        aria-label={`Inspect ${a.name} details`}
+                        title="Inspect backup metadata"
+                        onClick={() => void handleInspectBackup(a.uuid!)}
+                      >
+                        <Eye className="h-3.5 w-3.5 text-slate-300" aria-hidden="true" />
+                      </Button>
+                    )}
                     {a.uuid && a.is_successful && (
                       <Button type="button" variant="default" size="sm" onClick={() => void handleDownload(a.uuid!)}>
                         <Download className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1307,6 +1434,28 @@ export function InteractiveBackupsTab({
                     )}
                   </div>
                 </div>
+
+                {inspectUuid === a.uuid && (
+                  <div className="space-y-1.5 rounded-xl border border-[#23283b] bg-[#07090f] p-3 font-mono text-[11px] text-slate-300">
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-400">UUID: <span className="text-white">{a.uuid}</span></span>
+                      <CopyButton value={a.uuid!} label="UUID" compact />
+                    </div>
+                    {(inspectData?.checksum || a.checksum) && (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-slate-400">SHA1: <span className="text-slate-200">{inspectData?.checksum || a.checksum}</span></span>
+                        <CopyButton value={(inspectData?.checksum || a.checksum)!} label="SHA1" compact />
+                      </div>
+                    )}
+                    {(inspectData?.ignored_files || a.ignored_files)?.length ? (
+                      <p className="text-slate-400">
+                        Ignored: <span className="text-slate-200">{(inspectData?.ignored_files || a.ignored_files || []).join(", ")}</span>
+                      </p>
+                    ) : (
+                      <p className="text-slate-500">No ignored paths specified.</p>
+                    )}
+                  </div>
+                )}
 
                 {isRestoring && a.uuid && (
                   <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs">
@@ -1405,6 +1554,26 @@ export function InteractiveSchedulesTab({
       day_of_week: s.cron.day_of_week,
       is_active: !s.is_active,
       only_when_online: Boolean(s.only_when_online),
+    });
+    setBusy(false);
+    if (res.ok) onRefresh();
+    else setFeedback({ text: res.error || "Could not update schedule.", tone: "err" });
+  }
+
+  async function handleToggleOnlineOnly(s: ScheduleItem["attributes"]) {
+    setBusy(true);
+    setFeedback(null);
+    const res = await onPost({
+      op: "updateSchedule",
+      scheduleId: s.id,
+      name: s.name,
+      minute: s.cron.minute,
+      hour: s.cron.hour,
+      day_of_month: s.cron.day_of_month,
+      month: s.cron.month,
+      day_of_week: s.cron.day_of_week,
+      is_active: s.is_active,
+      only_when_online: !Boolean(s.only_when_online),
     });
     setBusy(false);
     if (res.ok) onRefresh();
@@ -1591,10 +1760,14 @@ export function InteractiveSchedulesTab({
                       <CalendarClock className="h-4 w-4" aria-hidden="true" />
                     </span>
                     <div>
-                      <p className="font-semibold text-white">{s.name}</p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="font-semibold text-white">{s.name}</p>
+                        {s.only_when_online && <Badge tone="amber">Online Only</Badge>}
+                      </div>
                       <p className="text-xs text-slate-400">
                         {describeCron(s.cron.minute, s.cron.hour, s.cron.day_of_month, s.cron.month, s.cron.day_of_week)} · Last run:{" "}
                         {s.last_run_at ? new Date(s.last_run_at).toLocaleString() : "never"}
+                        {s.next_run_at ? ` · Next: ${new Date(s.next_run_at).toLocaleString()}` : ""}
                       </p>
                     </div>
                   </div>
@@ -1609,6 +1782,17 @@ export function InteractiveSchedulesTab({
                     >
                       <Badge tone={s.is_active ? "green" : "neutral"}>{s.is_active ? "ACTIVE" : "PAUSED"}</Badge>
                     </button>
+                    {canEdit && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleToggleOnlineOnly(s)}
+                        title="Toggle only run when server is online"
+                        className="cursor-pointer rounded border border-[#272d40] bg-[#131722] px-2 py-0.5 text-[11px] text-slate-300 hover:border-orange-500/45 hover:text-white"
+                      >
+                        {s.only_when_online ? "Online: Yes" : "Online: Any"}
+                      </button>
+                    )}
                     <Button type="button" variant="default" size="sm" onClick={() => setExpandedId(expanded ? null : s.id)}>
                       Tasks ({tasks.length})
                     </Button>
@@ -1656,6 +1840,7 @@ export function InteractiveSchedulesTab({
                           >
                             <div className="flex min-w-0 items-center gap-2.5">
                               <Badge tone="teal">{t.action}</Badge>
+                              {t.is_queued && <Badge tone="amber">Queued</Badge>}
                               <span className="truncate font-mono text-white">{t.payload || "(empty)"}</span>
                               <span className="text-slate-400">+{t.time_offset}s delay</span>
                             </div>
@@ -1729,6 +1914,7 @@ export function InteractiveSchedulesTab({
 
 export function InteractiveNetworkTab({
   allocations,
+  allocationLimit,
   address,
   loading,
   canEdit,
@@ -1736,6 +1922,7 @@ export function InteractiveNetworkTab({
   onPost,
 }: {
   allocations: AllocationItem[] | null;
+  allocationLimit?: number | null;
   address?: string;
   loading: boolean;
   canEdit: boolean;
@@ -1747,6 +1934,8 @@ export function InteractiveNetworkTab({
   const [editingNotesId, setEditingNotesId] = useState<number | null>(null);
   const [notesDraft, setNotesDraft] = useState("");
   const [feedback, setFeedback] = useState<{ text: string; tone: "ok" | "err" } | null>(null);
+  const allocQuotaFull =
+    typeof allocationLimit === "number" && (allocationLimit === 0 || (allocationLimit > 0 && (allocations?.length ?? 0) >= allocationLimit));
 
   return (
     <div className="space-y-4">
@@ -1756,6 +1945,11 @@ export function InteractiveNetworkTab({
           <p className="text-xs text-slate-400">Manage server hostnames, ports, notes, and primary join IP</p>
         </div>
         <div className="flex items-center gap-2">
+          {typeof allocationLimit === "number" && allocations && (
+            <Badge tone={allocQuotaFull ? "amber" : "neutral"}>
+              Slots: {allocations.length}/{allocationLimit}
+            </Badge>
+          )}
           <Button type="button" variant="default" size="sm" onClick={onRefresh} disabled={loading}>
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
             <span>Refresh</span>
@@ -1765,7 +1959,8 @@ export function InteractiveNetworkTab({
               type="button"
               variant="teal"
               size="sm"
-              disabled={busy}
+              disabled={busy || allocQuotaFull}
+              title={allocQuotaFull ? "Allocation limit reached on plan" : undefined}
               onClick={() => {
                 setBusy(true);
                 setFeedback(null);
@@ -2527,24 +2722,45 @@ const SUBUSER_PRESETS: Record<"operator" | "developer" | "viewer", { label: stri
 };
 
 const ALL_SUBUSER_PERMISSIONS = [
+  "websocket.connect",
   "control.console",
   "control.start",
   "control.stop",
   "control.restart",
+  "user.read",
+  "user.create",
+  "user.update",
+  "user.delete",
   "file.read",
   "file.read-content",
   "file.create",
   "file.update",
   "file.delete",
+  "file.archive",
+  "file.sftp",
   "backup.read",
   "backup.create",
+  "backup.download",
+  "backup.restore",
   "backup.delete",
   "allocation.read",
+  "allocation.create",
+  "allocation.update",
+  "allocation.delete",
   "startup.read",
   "startup.update",
+  "startup.docker-image",
   "database.read",
+  "database.create",
+  "database.update",
+  "database.delete",
+  "database.view_password",
   "schedule.read",
   "schedule.create",
+  "schedule.update",
+  "schedule.delete",
+  "settings.rename",
+  "settings.reinstall",
   "activity.read",
 ];
 
@@ -2569,6 +2785,8 @@ export function InteractiveSubusersTab({
   const [editingUuid, setEditingUuid] = useState<string | null>(null);
   const [editPerms, setEditPerms] = useState<string[]>([]);
   const [availablePerms, setAvailablePerms] = useState<string[]>(ALL_SUBUSER_PERMISSIONS);
+  const [permDescriptions, setPermDescriptions] = useState<Record<string, string>>({});
+  const [permFilter, setPermFilter] = useState("");
   const [confirmRemoveUuid, setConfirmRemoveUuid] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ text: string; tone: "green" | "red" } | null>(null);
@@ -2582,11 +2800,17 @@ export function InteractiveSubusersTab({
       if (!res.ok) return;
       const data = (await res.json()) as { permissions?: Record<string, { keys?: Record<string, string> }> };
       if (!data.permissions) return;
+      const descriptions: Record<string, string> = {};
       const discovered = Object.entries(data.permissions).flatMap(([group, entry]) =>
-        Object.keys(entry?.keys || {}).map((key) => `${group}.${key}`)
+        Object.entries(entry?.keys || {}).map(([key, desc]) => {
+          const full = `${group}.${key}`;
+          if (typeof desc === "string" && desc) descriptions[full] = desc;
+          return full;
+        })
       );
       if (discovered.length > 0) {
         setAvailablePerms(Array.from(new Set([...discovered, ...ALL_SUBUSER_PERMISSIONS])));
+        setPermDescriptions(descriptions);
       }
     } catch {
       // Fall back to default permissions list cleanly
@@ -2800,8 +3024,15 @@ export function InteractiveSubusersTab({
                   {editing && canManage && (
                     <div className="space-y-3 rounded-xl border border-[#23283b] bg-[#080a11] p-3 text-xs">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-semibold text-slate-200">Permissions ({editPerms.length})</span>
-                        <div className="flex flex-wrap gap-1.5">
+                        <span className="font-semibold text-slate-200">Permissions ({editPerms.length}/{availablePerms.length})</span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <input
+                            aria-label="Filter permissions"
+                            value={permFilter}
+                            onChange={(e) => setPermFilter(e.target.value)}
+                            placeholder="Search perms…"
+                            className="h-7 w-36 rounded border border-[#272d40] bg-[#07090f] px-2 text-[11px] text-white placeholder:text-slate-500"
+                          />
                           {(["operator", "developer", "viewer"] as const).map((pKey) => (
                             <button
                               key={pKey}
@@ -2815,25 +3046,31 @@ export function InteractiveSubusersTab({
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-                        {availablePerms.map((perm) => {
-                          const checked = editPerms.includes(perm);
-                          return (
-                            <label key={perm} className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#1f2436] bg-[#0b0e17] px-2 py-1.5 font-mono text-[11px] text-slate-300 hover:border-[#2e3650]">
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                onChange={(e) =>
-                                  setEditPerms((prev) =>
-                                    e.target.checked ? [...prev, perm] : prev.filter((x) => x !== perm)
-                                  )
-                                }
-                                className="h-3.5 w-3.5 accent-orange-600"
-                              />
-                              <span className="truncate">{perm}</span>
-                            </label>
-                          );
-                        })}
+                      <div className="grid max-h-72 grid-cols-2 gap-1.5 overflow-y-auto pr-1 scrollbar sm:grid-cols-4">
+                        {availablePerms
+                          .filter((perm) => !permFilter.trim() || perm.toLowerCase().includes(permFilter.trim().toLowerCase()))
+                          .map((perm) => {
+                            const checked = editPerms.includes(perm);
+                            return (
+                              <label
+                                key={perm}
+                                title={permDescriptions[perm] || perm}
+                                className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#1f2436] bg-[#0b0e17] px-2 py-1.5 font-mono text-[11px] text-slate-300 hover:border-[#2e3650]"
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={(e) =>
+                                    setEditPerms((prev) =>
+                                      e.target.checked ? [...prev, perm] : prev.filter((x) => x !== perm)
+                                    )
+                                  }
+                                  className="h-3.5 w-3.5 accent-orange-600"
+                                />
+                                <span className="truncate">{perm}</span>
+                              </label>
+                            );
+                          })}
                       </div>
 
                       <div className="flex items-center justify-end gap-2">
@@ -2864,12 +3101,14 @@ export function InteractiveSubusersTab({
 
 export function InteractiveDatabasesTab({
   databases,
+  databaseLimit,
   loading,
   canManage,
   onRefresh,
   onPost,
 }: {
   databases: DatabaseItem[] | null;
+  databaseLimit?: number | null;
   loading: boolean;
   canManage: boolean;
   onRefresh: () => void;
@@ -2882,6 +3121,8 @@ export function InteractiveDatabasesTab({
   const [revealedIds, setRevealedIds] = useState<string[]>([]);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ text: string; tone: "ok" | "err" } | null>(null);
+  const dbQuotaBlocked =
+    typeof databaseLimit === "number" && (databaseLimit === 0 || (databaseLimit > 0 && (databases?.length ?? 0) >= databaseLimit));
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -2936,18 +3177,38 @@ export function InteractiveDatabasesTab({
           <p className="text-xs text-slate-400">Create MySQL databases, copy connection details, and rotate credentials</p>
         </div>
         <div className="flex items-center gap-2">
+          {typeof databaseLimit === "number" && (
+            <Badge tone={dbQuotaBlocked ? "amber" : "neutral"}>
+              Slots: {databases?.length ?? 0}/{databaseLimit}
+            </Badge>
+          )}
           <Button type="button" variant="default" size="sm" onClick={onRefresh} disabled={loading}>
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
             <span>Refresh</span>
           </Button>
           {canManage && (
-            <Button type="button" variant="teal" size="sm" onClick={() => setShowCreate((v) => !v)}>
+            <Button
+              type="button"
+              variant="teal"
+              size="sm"
+              disabled={dbQuotaBlocked}
+              title={dbQuotaBlocked ? "Database limit reached on plan" : undefined}
+              onClick={() => setShowCreate((v) => !v)}
+            >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               <span>New Database</span>
             </Button>
           )}
         </div>
       </div>
+
+      {dbQuotaBlocked && (
+        <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-200">
+          {databaseLimit === 0
+            ? "MySQL databases are disabled (0/0 slots) on this server hosting plan."
+            : `All ${databaseLimit}/${databaseLimit} database slots on your plan are in use.`}
+        </div>
+      )}
 
       {feedback && (
         <div
