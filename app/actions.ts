@@ -1,7 +1,7 @@
 "use server";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { access, clientApi, discoverPterodactylServers } from "@/lib/hosting";
+import { access, clientApi, discoverPterodactylServers, invalidateServerCache } from "@/lib/hosting";
 import type { Permission } from "@/lib/permissions";
 
 export async function login(form: FormData) {
@@ -46,6 +46,7 @@ export async function operate(form: FormData) {
         new_role: String(form.get("role")),
       });
       if (error) throw error;
+      invalidateServerCache(String(form.get("target")), id);
     } else if (action === "command") {
       const command = String(form.get("command") || "").trim();
       if (!command || command.length > 512 || /[\r\n]/.test(command)) throw Error();
@@ -95,6 +96,7 @@ export async function connectServer(form: FormData) {
       { onConflict: "user_id,id" }
     );
     if (error) throw error;
+    invalidateServerCache(user.id);
   } catch {
     redirect("/?tab=add&message=connect_failed");
   }
@@ -110,5 +112,6 @@ export async function disconnectServer(form: FormData) {
 
   const id = String(form.get("id") || "").trim();
   const { error } = await db.from("connected_servers").delete().eq("user_id", user.id).eq("id", id);
+  invalidateServerCache(user.id, id);
   redirect(error ? `/?server=${encodeURIComponent(id)}&tab=settings&message=failed` : "/?tab=home&message=disconnected");
 }

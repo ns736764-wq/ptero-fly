@@ -12,7 +12,12 @@ export async function proxy(request: NextRequest) {
       setAll: (items) => items.forEach(({ name, value, options }) => response.cookies.set(name, value, options)),
     },
   });
-  await supabase.auth.getUser();
+  // Local JWT verification avoids an extra network round-trip on every page request
+  if (typeof supabase.auth.getClaims === "function") {
+    await supabase.auth.getClaims();
+  } else {
+    await supabase.auth.getUser();
+  }
   return response;
 }
 

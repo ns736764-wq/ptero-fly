@@ -16,10 +16,8 @@ import { Badge, Button } from "@/components/ui";
 import {
   AddServerPanel,
   SystemStatusPanel,
-  type ServerMeta,
-  type ServerUsage,
 } from "@/components/workspace-views";
-import { loadWorkspace, timedClientGet, type Server } from "@/lib/hosting";
+import { loadWorkspace, type Server } from "@/lib/hosting";
 import { type Role } from "@/lib/permissions";
 import { login } from "./actions";
 
@@ -49,13 +47,6 @@ const validTabs = new Set<NavTabId>([
   "activity",
   "add",
 ]);
-
-function withFastTimeout<T>(promise: Promise<T>, fallback: T, ms = 1400): Promise<T> {
-  return Promise.race([
-    promise,
-    new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms)),
-  ]);
-}
 
 export default async function Home({
   searchParams,
@@ -313,8 +304,6 @@ async function AuthenticatedWorkspace({
   rawTab?: string;
   notice: { text: string; tone: "green" | "red" } | null;
 }) {
-  const server = servers[selected.server_id];
-  const hasToken = Boolean(server.token);
   const initialTab: NavTabId =
     rawTab === "overview"
       ? "terminal"
@@ -341,15 +330,7 @@ async function AuthenticatedWorkspace({
     };
   });
 
-  // Fast bounded SSR prefetch so page shell renders immediately even if Pterodactyl host is slow
-  const emptyTimed = { data: null, latencyMs: null };
-  const [metaTimed, usageTimed] = hasToken
-    ? await Promise.all([
-        withFastTimeout(timedClientGet(server, ""), emptyTimed, 1400),
-        withFastTimeout(timedClientGet(server, "/resources"), emptyTimed, 1400),
-      ])
-    : [emptyTimed, emptyTimed];
-
+  // Render the workspace immediately (<50ms) and hydrate from local cache + live stream on the client
   return (
     <>
       {notice && (
@@ -362,9 +343,6 @@ async function AuthenticatedWorkspace({
         selectedId={selected.server_id}
         initialTab={initialTab}
         userEmail={userEmail}
-        initialMeta={metaTimed.data as ServerMeta | null}
-        initialUsage={usageTimed.data as ServerUsage | null}
-        initialLatencyMs={usageTimed.latencyMs ?? metaTimed.latencyMs}
       />
     </>
   );

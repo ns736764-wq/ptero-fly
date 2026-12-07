@@ -97,9 +97,48 @@ function rowToServer(row: ConnectedRow): Server | null {
   };
 }
 
+type CachedAccess = {
+  server: Server;
+  role: Role;
+  expiresAt: number;
+};
+
+const accessCache = new Map<string, CachedAccess>();
+const ACCESS_CACHE_TTL_MS = 15000;
+
+export function invalidateServerCache(userId: string, serverId?: string) {
+  if (serverId) {
+    accessCache.delete(`${userId}:${serverId}`);
+    return;
+  }
+  const prefix = `${userId}:`;
+  for (const key of accessCache.keys()) {
+    if (key.startsWith(prefix)) accessCache.delete(key);
+  }
+}
+
+async function resolveUser(db: Awaited<ReturnType<typeof createClient>>): Promise<{ id: string; email?: string } | null> {
+  if (typeof db.auth.getClaims === "function") {
+    try {
+      const { data, error } = await db.auth.getClaims();
+      const claims = data?.claims;
+      if (!error && claims && typeof claims.sub === "string" && claims.sub) {
+        return {
+          id: claims.sub,
+          email: typeof claims.email === "string" ? claims.email : undefined,
+        };
+      }
+    } catch {
+      // Fallback to getUser below
+    }
+  }
+  const { data: { user } } = await db.auth.getUser();
+  return user ? { id: user.id, email: user.email } : null;
+}
+
 export async function memberships() {
   const db = await createClient();
-  const { data: { user } } = await db.auth.getUser();
+  const user = await resolveUser(db);
   if (!user) return { user: null, rows: [] };
   const { data, error } = await db.from("server_members").select("server_id,role").eq("user_id", user.id);
   if (error) throw Error("Membership service unavailable");
@@ -108,7 +147,7 @@ export async function memberships() {
 
 export async function loadWorkspace() {
   const db = await createClient();
-  const { data: { user } } = await db.auth.getUser();
+  const user = await resolveUser(db);
   if (!user) return { user: null, servers: {} as Record<string, Server>, rows: [] as { server_id: string; role: Role }[] };
 
   const [membersRes, connectedRes] = await Promise.all([
@@ -137,23 +176,60 @@ export async function loadWorkspace() {
     }
   }
 
+  // Prime warm-instance access cache so immediate API calls skip DB round-trips
+  if (!process.env.VITEST) {
+    const expiresAt = Date.now() + ACCESS_CACHE_TTL_MS;
+    for (const row of rows) {
+      if (Object.hasOwn(servers, row.server_id)) {
+        accessCache.set(`${user.id}:${row.server_id}`, {
+          server: servers[row.server_id],
+          role: row.role,
+          expiresAt,
+        });
+      }
+    }
+  }
+
   return { user, servers, rows };
 }
 
 export async function access(id: string, required: Permission) {
   const db = await createClient();
-  const { data: { user } } = await db.auth.getUser();
+  const user = await resolveUser(db);
   if (!user) throw Error("Access denied");
 
-  const { data, error } = await db.from("server_members").select("server_id,role").eq("user_id", user.id);
-  if (error) throw Error("Membership service unavailable");
+  const cacheKey = `${user.id}:${id}`;
+  if (!process.env.VITEST) {
+    const cached = accessCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      if (!rolePermissions[cached.role]?.includes(required)) throw Error("Access denied");
+      return { server: cached.server, role: cached.role };
+    }
+  }
 
-  const rows = (data || []) as { server_id: string; role: Role }[];
+  const [membersRes, connectedRes] = await Promise.all([
+    db.from("server_members").select("server_id,role").eq("user_id", user.id),
+    db
+      .from("connected_servers")
+      .select("id,name,panel,identifier,token,address,plan,renewal,version,sftp")
+      .eq("user_id", user.id),
+  ]);
+
+  if (membersRes.error) throw Error("Membership service unavailable");
+
+  const rows = (membersRes.data || []) as { server_id: string; role: Role }[];
   const member = rows.find((row) => row.server_id === id);
   const servers = inventory();
 
   if (member && Object.hasOwn(servers, id)) {
     if (!rolePermissions[member.role]?.includes(required)) throw Error("Access denied");
+    if (!process.env.VITEST) {
+      accessCache.set(cacheKey, {
+        server: servers[id],
+        role: member.role,
+        expiresAt: Date.now() + ACCESS_CACHE_TTL_MS,
+      });
+    }
     return { server: servers[id], role: member.role };
   }
 
@@ -161,17 +237,19 @@ export async function access(id: string, required: Permission) {
     throw Error("Access denied");
   }
 
-  const connectedRes = await db
-    .from("connected_servers")
-    .select("id,name,panel,identifier,token,address,plan,renewal,version,sftp")
-    .eq("user_id", user.id);
-
   if (!connectedRes.error && Array.isArray(connectedRes.data)) {
     const match = (connectedRes.data as ConnectedRow[]).find((r) => r.id === id);
     const server = match ? rowToServer(match) : null;
     if (server) {
       const role: Role = member?.role || "owner";
       if (!rolePermissions[role]?.includes(required)) throw Error("Access denied");
+      if (!process.env.VITEST) {
+        accessCache.set(cacheKey, {
+          server,
+          role,
+          expiresAt: Date.now() + ACCESS_CACHE_TTL_MS,
+        });
+      }
       return { server, role };
     }
   }

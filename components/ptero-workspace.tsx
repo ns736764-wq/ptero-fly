@@ -71,16 +71,26 @@ import {
   type StartupData,
 } from "./workspace-views";
 
-function stripAnsi(input: string) {
-  return input.replace(/\x1b\[[0-9;]*[a-zA-Z]/g, "").replace(/\r/g, "");
-}
-
 function fmtNet(bytes: number) {
   if (bytes >= 1073741824) return `${(bytes / 1073741824).toFixed(2)} GiB`;
   if (bytes >= 1048576) return `${(bytes / 1048576).toFixed(1)} MiB`;
   if (bytes >= 1024) return `${(bytes / 1024).toFixed(2)} KiB`;
   return `${bytes} Bytes`;
 }
+
+type CachedServerSnapshot = {
+  meta?: ServerMeta | null;
+  usage?: ServerUsage | null;
+  latencyMs?: number | null;
+  files?: ProviderItem[] | null;
+  plugins?: ProviderItem[] | null;
+  backups?: ProviderItem[] | null;
+  schedules?: ScheduleItem[] | null;
+  allocations?: AllocationItem[] | null;
+  startup?: StartupData | null;
+  activity?: ActivityItem[] | null;
+  logs?: string[];
+};
 
 const navIconMap: Record<NavTabId, React.ReactNode> = {
   home: <Home className="h-4 w-4" aria-hidden="true" />,
@@ -119,68 +129,61 @@ export function PteroWorkspace({
   selectedId,
   initialTab,
   userEmail,
-  initialMeta,
-  initialUsage,
-  initialLatencyMs,
 }: {
   servers: SafeServer[];
   selectedId: string;
   initialTab: NavTabId;
   userEmail?: string;
-  initialMeta?: ServerMeta | null;
-  initialUsage?: ServerUsage | null;
-  initialLatencyMs?: number | null;
 }) {
   const router = useRouter();
   const activeServer = servers.find((s) => s.id === selectedId) || servers[0];
+  const cacheKey = `ptero_cache_v1_${activeServer.id}`;
+
   const [serverName, setServerName] = useState(activeServer.name);
   const [activeTab, setActiveTab] = useState<NavTabId>(initialTab);
 
-  const [meta, setMeta] = useState<ServerMeta | null>(initialMeta || null);
-  const [usage, setUsage] = useState<ServerUsage | null>(initialUsage || null);
-  const [latencyMs, setLatencyMs] = useState<number | null>(initialLatencyMs ?? null);
-  const [samples, setSamples] = useState<TelemetrySample[]>(() => {
-    const st = initialUsage?.attributes?.resources;
-    const t = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-    return [
-      {
-        time: t,
-        cpu: Number((st?.cpu_absolute ?? 0).toFixed(2)),
-        memoryMiB: Number(((st?.memory_bytes ?? 0) / 1048576).toFixed(1)),
-        rxKiB: Number(((st?.network_rx_bytes ?? 0) / 1024).toFixed(1)),
-        txKiB: Number(((st?.network_tx_bytes ?? 0) / 1024).toFixed(1)),
-      },
-    ];
-  });
+  const [meta, setMeta] = useState<ServerMeta | null>(null);
+  const [usage, setUsage] = useState<ServerUsage | null>(null);
+  const [latencyMs, setLatencyMs] = useState<number | null>(null);
+  const [samples, setSamples] = useState<TelemetrySample[]>([]);
 
-  const [wsConnected, setWsConnected] = useState(false);
+  const [streamMode, setStreamMode] = useState<"connecting" | "websocket" | "poll" | "paused">("connecting");
   const [autoLive, setAutoLive] = useState(true);
   const [logs, setLogs] = useState<string[]>([
-    `[Ptero-fly]: Connecting live telemetry & console stream for ${activeServer.name} (#${activeServer.identifier})…`,
+    `[Ptero-fly]: Streaming console & live telemetry for ${activeServer.name} (#${activeServer.identifier})…`,
   ]);
   const [commandInput, setCommandInput] = useState("");
   const [confirmStop, setConfirmStop] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
   const [toast, setToast] = useState<{ text: string; tone: "green" | "red" } | null>(null);
 
-  // Lazy-loaded tab caches
   const [dir, setDir] = useState("/");
   const [files, setFiles] = useState<ProviderItem[] | null>(null);
   const [plugins, setPlugins] = useState<ProviderItem[] | null>(null);
   const [backups, setBackups] = useState<ProviderItem[] | null>(null);
   const [schedules, setSchedules] = useState<ScheduleItem[] | null>(null);
-  const [allocations, setAllocations] = useState<AllocationItem[] | null>(
-    initialMeta?.attributes?.relationships?.allocations?.data || null
-  );
+  const [allocations, setAllocations] = useState<AllocationItem[] | null>(null);
   const [startup, setStartup] = useState<StartupData | null>(null);
   const [activity, setActivity] = useState<ActivityItem[] | null>(null);
   const [tabLoading, setTabLoading] = useState(false);
 
-  const wsRef = useRef<WebSocket | null>(null);
   const logBoxRef = useRef<HTMLDivElement | null>(null);
   const perms = rolePermissions[activeServer.role];
   const canEditFiles = perms.includes("files.edit");
   const canManage = perms.includes("users.manage");
+
+  const saveSnapshot = useCallback(
+    (patch: Partial<CachedServerSnapshot>) => {
+      if (typeof window === "undefined") return;
+      try {
+        const existing = JSON.parse(window.localStorage.getItem(cacheKey) || "{}") as CachedServerSnapshot;
+        window.localStorage.setItem(cacheKey, JSON.stringify({ ...existing, ...patch }));
+      } catch {
+        // Ignore storage quota issues
+      }
+    },
+    [cacheKey]
+  );
 
   const allowedTabs: NavTabId[] = [
     "home",
@@ -215,41 +218,67 @@ export function PteroWorkspace({
     [activeServer.hasToken, activeServer.id]
   );
 
-  const loadTabIfNeeded = useCallback(
-    (target: NavTabId) => {
+  const switchTab = useCallback(
+    (next: NavTabId) => {
+      setActiveTab(next);
+      if (typeof window !== "undefined") {
+        window.history.replaceState(null, "", `/?server=${encodeURIComponent(activeServer.id)}&tab=${next}`);
+      }
       if (!activeServer.hasToken) return;
-      if (target === "files" && files === null) {
+      if (next === "files" && files === null) {
         void fetchTabView("files", `&dir=${encodeURIComponent(dir)}`).then((d) => {
-          if (d?.items) setFiles(d.items);
+          if (d?.items) {
+            setFiles(d.items);
+            if (dir === "/") saveSnapshot({ files: d.items });
+          }
         });
-      } else if (target === "plugins" && plugins === null) {
+      } else if (next === "plugins" && plugins === null) {
         void fetchTabView("plugins").then((d) => {
-          if (d?.items) setPlugins(d.items);
+          if (d?.items) {
+            setPlugins(d.items);
+            saveSnapshot({ plugins: d.items });
+          }
         });
-      } else if (target === "backups" && backups === null) {
+      } else if (next === "backups" && backups === null) {
         void fetchTabView("backups").then((d) => {
-          if (d?.items) setBackups(d.items);
+          if (d?.items) {
+            setBackups(d.items);
+            saveSnapshot({ backups: d.items });
+          }
         });
-      } else if (target === "schedules" && schedules === null) {
+      } else if (next === "schedules" && schedules === null) {
         void fetchTabView("schedules").then((d) => {
-          if (d?.schedules) setSchedules(d.schedules);
+          if (d?.schedules) {
+            setSchedules(d.schedules);
+            saveSnapshot({ schedules: d.schedules });
+          }
         });
-      } else if (target === "network" && allocations === null) {
+      } else if (next === "network" && allocations === null) {
         void fetchTabView("network").then((d) => {
-          if (d?.allocations) setAllocations(d.allocations);
+          if (d?.allocations) {
+            setAllocations(d.allocations);
+            saveSnapshot({ allocations: d.allocations });
+          }
         });
-      } else if ((target === "startup" || target === "status") && startup === null) {
+      } else if ((next === "startup" || next === "status") && startup === null) {
         void fetchTabView("startup").then((d) => {
-          if (d?.startup) setStartup(d.startup);
+          if (d?.startup) {
+            setStartup(d.startup);
+            saveSnapshot({ startup: d.startup });
+          }
         });
-      } else if (target === "activity" && activity === null) {
+      } else if (next === "activity" && activity === null) {
         void fetchTabView("activity").then((d) => {
-          if (d?.items) setActivity(d.items);
+          if (d?.items) {
+            setActivity(d.items);
+            saveSnapshot({ activity: d.items });
+          }
         });
       }
     },
     [
       activeServer.hasToken,
+      activeServer.id,
       activity,
       allocations,
       backups,
@@ -257,20 +286,10 @@ export function PteroWorkspace({
       fetchTabView,
       files,
       plugins,
+      saveSnapshot,
       schedules,
       startup,
     ]
-  );
-
-  const switchTab = useCallback(
-    (next: NavTabId) => {
-      setActiveTab(next);
-      loadTabIfNeeded(next);
-      if (typeof window !== "undefined") {
-        window.history.replaceState(null, "", `/?server=${encodeURIComponent(activeServer.id)}&tab=${next}`);
-      }
-    },
-    [activeServer.id, loadTabIfNeeded]
   );
 
   const postPanelOp = useCallback(
@@ -290,13 +309,42 @@ export function PteroWorkspace({
     [activeServer.id]
   );
 
-  // Load initial overview + log tail once on mount if not preloaded
+  // Instant 0ms hydrate from localStorage + parallel background prefetch of all tabs
   useEffect(() => {
-    if (!activeServer.hasToken) return;
     let cancelled = false;
+    try {
+      const raw = window.localStorage.getItem(cacheKey);
+      if (raw) {
+        const snap = JSON.parse(raw) as CachedServerSnapshot;
+        queueMicrotask(() => {
+          if (cancelled) return;
+          if (snap.meta) {
+            setMeta(snap.meta);
+            if (snap.meta.attributes?.name) setServerName(snap.meta.attributes.name);
+          }
+          if (snap.usage) setUsage(snap.usage);
+          if (typeof snap.latencyMs === "number") setLatencyMs(snap.latencyMs);
+          if (snap.files) setFiles(snap.files);
+          if (snap.plugins) setPlugins(snap.plugins);
+          if (snap.backups) setBackups(snap.backups);
+          if (snap.schedules) setSchedules(snap.schedules);
+          if (snap.allocations) setAllocations(snap.allocations);
+          if (snap.startup) setStartup(snap.startup);
+          if (snap.activity) setActivity(snap.activity);
+          if (snap.logs && snap.logs.length > 0) setLogs(snap.logs);
+        });
+      }
+    } catch {
+      // Ignore invalid cache
+    }
 
-    if (!meta) {
-      void fetch(`/api/servers/${encodeURIComponent(activeServer.id)}/panel?view=overview`, { cache: "no-store" })
+    if (!activeServer.hasToken) return;
+
+    const base = `/api/servers/${encodeURIComponent(activeServer.id)}/panel`;
+
+    // Parallel background prefetch of overview + logs + all tabs so switching is 0ms
+    void Promise.allSettled([
+      fetch(`${base}?view=overview`, { cache: "no-store" })
         .then((r) => (r.ok ? r.json() : null))
         .then((d: { meta?: ServerMeta; usage?: ServerUsage; latencyMs?: number } | null) => {
           if (cancelled || !d) return;
@@ -305,233 +353,156 @@ export function PteroWorkspace({
             if (d.meta.attributes?.name) setServerName(d.meta.attributes.name);
             if (d.meta.attributes?.relationships?.allocations?.data) {
               setAllocations(d.meta.attributes.relationships.allocations.data);
+              saveSnapshot({ allocations: d.meta.attributes.relationships.allocations.data });
             }
+            saveSnapshot({ meta: d.meta });
           }
-          if (d.usage) setUsage(d.usage);
-          if (typeof d.latencyMs === "number") setLatencyMs(d.latencyMs);
-        });
-    }
-
-    void fetch(`/api/servers/${encodeURIComponent(activeServer.id)}/panel?view=logs`, { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: { logs?: string[] } | null) => {
-        if (cancelled || !d?.logs || d.logs.length === 0) return;
-        setLogs((prev) => (prev.length <= 1 ? d.logs! : prev));
-      });
+          if (d.usage) {
+            setUsage(d.usage);
+            saveSnapshot({ usage: d.usage });
+          }
+          if (typeof d.latencyMs === "number") {
+            setLatencyMs(d.latencyMs);
+            saveSnapshot({ latencyMs: d.latencyMs });
+          }
+        }),
+      fetch(`${base}?view=logs`, { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d: { logs?: string[] } | null) => {
+          if (cancelled || !d?.logs || d.logs.length === 0) return;
+          setLogs(d.logs);
+          saveSnapshot({ logs: d.logs });
+        }),
+      fetch(`${base}?view=files&dir=%2F`, { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d: { items?: ProviderItem[] } | null) => {
+          if (cancelled || !d?.items) return;
+          setFiles((prev) => prev ?? d.items!);
+          saveSnapshot({ files: d.items });
+        }),
+      fetch(`${base}?view=plugins`, { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d: { items?: ProviderItem[] } | null) => {
+          if (cancelled || !d?.items) return;
+          setPlugins(d.items);
+          saveSnapshot({ plugins: d.items });
+        }),
+      fetch(`${base}?view=backups`, { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d: { items?: ProviderItem[] } | null) => {
+          if (cancelled || !d?.items) return;
+          setBackups(d.items);
+          saveSnapshot({ backups: d.items });
+        }),
+      fetch(`${base}?view=startup`, { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d: { startup?: StartupData } | null) => {
+          if (cancelled || !d?.startup) return;
+          setStartup(d.startup);
+          saveSnapshot({ startup: d.startup });
+        }),
+      fetch(`${base}?view=schedules`, { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d: { schedules?: ScheduleItem[] } | null) => {
+          if (cancelled || !d?.schedules) return;
+          setSchedules(d.schedules);
+          saveSnapshot({ schedules: d.schedules });
+        }),
+      fetch(`${base}?view=activity`, { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d: { items?: ActivityItem[] } | null) => {
+          if (cancelled || !d?.items) return;
+          setActivity(d.items);
+          saveSnapshot({ activity: d.items });
+        }),
+    ]);
 
     return () => {
       cancelled = true;
     };
-  }, [activeServer.hasToken, activeServer.id, meta]);
+  }, [activeServer.hasToken, activeServer.id, cacheKey, saveSnapshot]);
 
-  // Direct Wings WebSocket connection for instant real-time console + 1s telemetry
+  // Persistent Server-Sent Events stream (bridges Wings WebSocket with panel Origin or fast 1.2s poll)
   useEffect(() => {
-    if (!activeServer.hasToken || !autoLive) return;
-    let closedByUs = false;
-    let socket: WebSocket | null = null;
-
-    async function connectWs() {
-      try {
-        const res = await fetch(`/api/servers/${encodeURIComponent(activeServer.id)}/websocket`, {
-          cache: "no-store",
-        });
-        if (!res.ok) return;
-        const creds = (await res.json()) as { token?: string; socket?: string };
-        if (!creds.token || !creds.socket || closedByUs) return;
-
-        socket = new WebSocket(creds.socket);
-        wsRef.current = socket;
-
-        socket.onopen = () => {
-          socket?.send(JSON.stringify({ event: "auth", args: [creds.token] }));
-        };
-
-        socket.onmessage = (evt) => {
-          try {
-            const msg = JSON.parse(String(evt.data)) as { event?: string; args?: string[] };
-            if (msg.event === "auth success") {
-              setWsConnected(true);
-              socket?.send(JSON.stringify({ event: "send logs", args: [null] }));
-              socket?.send(JSON.stringify({ event: "send stats", args: [null] }));
-            } else if (msg.event === "console output" && msg.args?.[0]) {
-              const clean = stripAnsi(msg.args[0]);
-              if (clean.trim()) {
-                setLogs((prev) => [...prev.slice(-240), clean]);
-              }
-            } else if (msg.event === "status" && msg.args?.[0]) {
-              const nextState = msg.args[0];
-              setUsage((prev) => ({
-                attributes: {
-                  current_state: nextState,
-                  resources: prev?.attributes?.resources,
-                },
-              }));
-            } else if (msg.event === "stats" && msg.args?.[0]) {
-              const st = JSON.parse(msg.args[0]) as {
-                state?: string;
-                cpu_absolute?: number;
-                memory_bytes?: number;
-                disk_bytes?: number;
-                uptime?: number;
-                network?: { rx_bytes?: number; tx_bytes?: number };
-              };
-              setUsage((prev) => ({
-                attributes: {
-                  current_state: st.state || prev?.attributes?.current_state || "running",
-                  resources: {
-                    cpu_absolute: st.cpu_absolute ?? 0,
-                    memory_bytes: st.memory_bytes ?? 0,
-                    disk_bytes: st.disk_bytes ?? 0,
-                    network_rx_bytes: st.network?.rx_bytes ?? 0,
-                    network_tx_bytes: st.network?.tx_bytes ?? 0,
-                    uptime: st.uptime ?? prev?.attributes?.resources?.uptime ?? 0,
-                  },
-                },
-              }));
-              const time = new Date().toLocaleTimeString([], {
-                hour: "2-digit",
-                minute: "2-digit",
-                second: "2-digit",
-              });
-              setSamples((prev) => [
-                ...prev.slice(-29),
-                {
-                  time,
-                  cpu: Number((st.cpu_absolute ?? 0).toFixed(2)),
-                  memoryMiB: Number(((st.memory_bytes ?? 0) / 1048576).toFixed(1)),
-                  rxKiB: Number(((st.network?.rx_bytes ?? 0) / 1024).toFixed(1)),
-                  txKiB: Number(((st.network?.tx_bytes ?? 0) / 1024).toFixed(1)),
-                },
-              ]);
-            } else if (msg.event === "token expiring") {
-              void fetch(`/api/servers/${encodeURIComponent(activeServer.id)}/websocket`, { cache: "no-store" })
-                .then((r) => (r.ok ? r.json() : null))
-                .then((d: { token?: string } | null) => {
-                  if (d?.token) socket?.send(JSON.stringify({ event: "auth", args: [d.token] }));
-                });
-            }
-          } catch {
-            // Ignore malformed socket frames
-          }
-        };
-
-        socket.onclose = () => {
-          setWsConnected(false);
-          if (wsRef.current === socket) wsRef.current = null;
-        };
-      } catch {
-        setWsConnected(false);
-      }
+    if (!activeServer.hasToken || !autoLive) {
+      return;
     }
 
-    void connectWs();
+    const es = new EventSource(`/api/servers/${encodeURIComponent(activeServer.id)}/stream`);
+
+    es.onmessage = (evt) => {
+      try {
+        const msg = JSON.parse(evt.data) as {
+          type?: string;
+          mode?: "websocket" | "poll";
+          line?: string;
+          state?: string;
+          cpu?: number;
+          memoryBytes?: number;
+          diskBytes?: number;
+          rxBytes?: number;
+          txBytes?: number;
+          uptime?: number;
+          latencyMs?: number | null;
+        };
+
+        if (msg.type === "mode" && msg.mode) {
+          setStreamMode(msg.mode);
+        } else if (msg.type === "console" && msg.line) {
+          setLogs((prev) => [...prev.slice(-240), msg.line!]);
+        } else if (msg.type === "status" && msg.state) {
+          setUsage((prev) => ({
+            attributes: {
+              current_state: msg.state,
+              resources: prev?.attributes?.resources,
+            },
+          }));
+        } else if (msg.type === "stats") {
+          const nextUsage: ServerUsage = {
+            attributes: {
+              current_state: msg.state || "running",
+              resources: {
+                cpu_absolute: msg.cpu ?? 0,
+                memory_bytes: msg.memoryBytes ?? 0,
+                disk_bytes: msg.diskBytes ?? 0,
+                network_rx_bytes: msg.rxBytes ?? 0,
+                network_tx_bytes: msg.txBytes ?? 0,
+                uptime: msg.uptime ?? 0,
+              },
+            },
+          };
+          setUsage(nextUsage);
+          if (typeof msg.latencyMs === "number") setLatencyMs(msg.latencyMs);
+
+          const time = new Date().toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+            second: "2-digit",
+          });
+          setSamples((prev) => [
+            ...prev.slice(-29),
+            {
+              time,
+              cpu: Number((msg.cpu ?? 0).toFixed(2)),
+              memoryMiB: Number(((msg.memoryBytes ?? 0) / 1048576).toFixed(1)),
+              rxKiB: Number(((msg.rxBytes ?? 0) / 1024).toFixed(1)),
+              txKiB: Number(((msg.txBytes ?? 0) / 1024).toFixed(1)),
+            },
+          ]);
+        }
+      } catch {
+        // Ignore malformed SSE event
+      }
+    };
+
+    es.onerror = () => {
+      setStreamMode("connecting");
+    };
 
     return () => {
-      closedByUs = true;
-      setWsConnected(false);
-      if (socket && socket.readyState <= WebSocket.OPEN) socket.close();
-      wsRef.current = null;
+      es.close();
     };
   }, [activeServer.hasToken, activeServer.id, autoLive]);
-
-  // Fast 1.5s non-overlapping HTTP resources fallback when WebSocket isn't open
-  useEffect(() => {
-    if (!activeServer.hasToken || !autoLive || wsConnected) return;
-    let stopped = false;
-    let timerId: number | undefined;
-
-    async function pollResources() {
-      if (stopped) return;
-      if (!document.hidden) {
-        try {
-          const res = await fetch(`/api/servers/${encodeURIComponent(activeServer.id)}/resources`, {
-            cache: "no-store",
-          });
-          if (res.ok && !stopped) {
-            const d = (await res.json()) as {
-              state: string;
-              cpu: number;
-              memoryBytes: number;
-              diskBytes: number;
-              rxBytes: number;
-              txBytes: number;
-              uptime: number;
-              latencyMs: number | null;
-              timestamp: string;
-            };
-            setUsage({
-              attributes: {
-                current_state: d.state,
-                resources: {
-                  cpu_absolute: d.cpu,
-                  memory_bytes: d.memoryBytes,
-                  disk_bytes: d.diskBytes,
-                  network_rx_bytes: d.rxBytes,
-                  network_tx_bytes: d.txBytes,
-                  uptime: d.uptime,
-                },
-              },
-            });
-            if (typeof d.latencyMs === "number") setLatencyMs(d.latencyMs);
-            setSamples((prev) => [
-              ...prev.slice(-29),
-              {
-                time: d.timestamp,
-                cpu: Number(d.cpu.toFixed(2)),
-                memoryMiB: Number((d.memoryBytes / 1048576).toFixed(1)),
-                rxKiB: Number((d.rxBytes / 1024).toFixed(1)),
-                txKiB: Number((d.txBytes / 1024).toFixed(1)),
-              },
-            ]);
-          }
-        } catch {
-          // Ignore transient polling error
-        }
-      }
-      if (!stopped) {
-        timerId = window.setTimeout(() => void pollResources(), 1500);
-      }
-    }
-
-    timerId = window.setTimeout(() => void pollResources(), 1500);
-    return () => {
-      stopped = true;
-      if (timerId) window.clearTimeout(timerId);
-    };
-  }, [activeServer.hasToken, activeServer.id, autoLive, wsConnected]);
-
-  // Load initial tab data if deep-linked to a secondary tab
-  useEffect(() => {
-    if (!activeServer.hasToken) return;
-    let cancelled = false;
-    const viewMap: Partial<Record<NavTabId, string>> = {
-      files: "files",
-      plugins: "plugins",
-      backups: "backups",
-      schedules: "schedules",
-      network: "network",
-      startup: "startup",
-      status: "startup",
-      activity: "activity",
-    };
-    const view = viewMap[initialTab];
-    if (!view) return;
-    void fetch(`/api/servers/${encodeURIComponent(activeServer.id)}/panel?view=${view}`, { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (cancelled || !d) return;
-        if (view === "files" && d.items) setFiles(d.items);
-        if (view === "plugins" && d.items) setPlugins(d.items);
-        if (view === "backups" && d.items) setBackups(d.items);
-        if (view === "schedules" && d.schedules) setSchedules(d.schedules);
-        if (view === "network" && d.allocations) setAllocations(d.allocations);
-        if (view === "startup" && d.startup) setStartup(d.startup);
-        if (view === "activity" && d.items) setActivity(d.items);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [activeServer.hasToken, activeServer.id, initialTab]);
 
   useEffect(() => {
     if (logBoxRef.current) {
@@ -542,15 +513,14 @@ export function PteroWorkspace({
   async function sendPower(signal: "start" | "restart" | "stop") {
     setConfirmStop(false);
     setToast(null);
-    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({ event: "set state", args: [signal] }));
-      setToast({ text: `Power "${signal}" sent via live socket.`, tone: "green" });
-      return;
-    }
     setActionBusy(true);
     const res = await postPanelOp({ op: "power", signal });
     setActionBusy(false);
-    setToast(res.ok ? { text: `Power "${signal}" accepted.`, tone: "green" } : { text: res.error || "Power action failed.", tone: "red" });
+    setToast(
+      res.ok
+        ? { text: `Power "${signal}" dispatched.`, tone: "green" }
+        : { text: res.error || "Power action failed.", tone: "red" }
+    );
   }
 
   async function sendCommand(e: React.FormEvent) {
@@ -560,23 +530,10 @@ export function PteroWorkspace({
     setCommandInput("");
     setLogs((prev) => [...prev.slice(-240), `> ${cmd}`]);
 
-    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({ event: "command", args: [cmd] }));
-      return;
-    }
-
     const res = await postPanelOp({ op: "command", command: cmd });
     if (!res.ok) {
       setToast({ text: res.error || "Command failed.", tone: "red" });
-      return;
     }
-    window.setTimeout(() => {
-      void fetch(`/api/servers/${encodeURIComponent(activeServer.id)}/panel?view=logs`, { cache: "no-store" })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d: { logs?: string[] } | null) => {
-          if (d?.logs && d.logs.length > 0) setLogs(d.logs);
-        });
-    }, 600);
   }
 
   const limits = meta?.attributes?.limits;
@@ -589,7 +546,7 @@ export function PteroWorkspace({
     activeServer.address ||
     (defaultAlloc ? `${defaultAlloc.attributes.ip_alias || defaultAlloc.attributes.ip}:${defaultAlloc.attributes.port}` : undefined);
 
-  const cpuVal = typeof stats?.cpu_absolute === "number" ? `${stats.cpu_absolute.toFixed(2)}%` : "Unavailable";
+  const cpuVal = typeof stats?.cpu_absolute === "number" ? `${stats.cpu_absolute.toFixed(2)}%` : "0.00%";
   const cpuPct =
     typeof stats?.cpu_absolute === "number"
       ? limits?.cpu && limits.cpu > 0
@@ -604,6 +561,8 @@ export function PteroWorkspace({
     typeof stats?.disk_bytes === "number" && limits?.disk && limits.disk > 0
       ? (stats.disk_bytes / (limits.disk * 1048576)) * 100
       : null;
+
+  const displayedMode = !autoLive ? "paused" : streamMode;
 
   return (
     <div className="flex min-h-screen flex-col lg:flex-row">
@@ -670,9 +629,17 @@ export function PteroWorkspace({
               {activeServer.role.toUpperCase()}
             </Badge>
             {activeServer.hasToken && (
-              <Badge tone={wsConnected ? "green" : autoLive ? "teal" : "neutral"} className="hidden sm:inline-flex">
+              <Badge tone={displayedMode === "websocket" ? "green" : displayedMode === "poll" ? "teal" : "neutral"} className="hidden sm:inline-flex">
                 <Wifi className="h-3 w-3" aria-hidden="true" />
-                <span>{wsConnected ? "Socket · Live" : autoLive ? "Live · 1.5s" : "Paused"}</span>
+                <span>
+                  {displayedMode === "websocket"
+                    ? "Stream · Live"
+                    : displayedMode === "poll"
+                    ? "Live · 1.2s"
+                    : displayedMode === "paused"
+                    ? "Paused"
+                    : "Connecting…"}
+                </span>
               </Badge>
             )}
           </div>
@@ -868,7 +835,15 @@ export function PteroWorkspace({
                           className={`h-2 w-2 rounded-full ${autoLive ? "bg-emerald-400 motion-safe:animate-pulse" : "bg-slate-500"}`}
                           aria-hidden="true"
                         />
-                        <span>{wsConnected ? "Socket Live" : autoLive ? "Live · 1.5s" : "Paused"}</span>
+                        <span>
+                          {displayedMode === "websocket"
+                            ? "Stream · Live"
+                            : displayedMode === "poll"
+                            ? "Live · 1.2s"
+                            : displayedMode === "paused"
+                            ? "Paused"
+                            : "Connecting…"}
+                        </span>
                         {autoLive ? <Pause className="h-3 w-3" aria-hidden="true" /> : <Play className="h-3 w-3" aria-hidden="true" />}
                       </Button>
                     )}
@@ -935,7 +910,7 @@ export function PteroWorkspace({
                       <span className="h-2.5 w-2.5 rounded-full bg-amber-400/80" aria-hidden="true" />
                       <span className="h-2.5 w-2.5 rounded-full bg-emerald-400/80" aria-hidden="true" />
                       <span className="ml-2 font-mono text-xs text-slate-400">
-                        container@ptero-fly ~ {wsConnected ? "live console stream" : "console"}
+                        container@ptero-fly ~ {displayedMode === "websocket" ? "live console stream" : "console"}
                       </span>
                     </div>
                     <button
@@ -944,7 +919,10 @@ export function PteroWorkspace({
                         void fetch(`/api/servers/${encodeURIComponent(activeServer.id)}/panel?view=logs`, { cache: "no-store" })
                           .then((r) => (r.ok ? r.json() : null))
                           .then((d: { logs?: string[] } | null) => {
-                            if (d?.logs) setLogs(d.logs);
+                            if (d?.logs) {
+                              setLogs(d.logs);
+                              saveSnapshot({ logs: d.logs });
+                            }
                           });
                       }}
                       className="inline-flex cursor-pointer items-center gap-1 text-xs text-teal-300 hover:text-teal-200"
@@ -1077,12 +1055,18 @@ export function PteroWorkspace({
                 setDir(nextDir);
                 setFiles(null);
                 void fetchTabView("files", `&dir=${encodeURIComponent(nextDir)}`).then((d) => {
-                  if (d?.items) setFiles(d.items);
+                  if (d?.items) {
+                    setFiles(d.items);
+                    if (nextDir === "/") saveSnapshot({ files: d.items });
+                  }
                 });
               }}
               onRefresh={() => {
                 void fetchTabView("files", `&dir=${encodeURIComponent(dir)}`).then((d) => {
-                  if (d?.items) setFiles(d.items);
+                  if (d?.items) {
+                    setFiles(d.items);
+                    if (dir === "/") saveSnapshot({ files: d.items });
+                  }
                 });
               }}
               onPost={postPanelOp}
@@ -1098,7 +1082,10 @@ export function PteroWorkspace({
               canEdit={canManage}
               onRefresh={() => {
                 void fetchTabView("schedules").then((d) => {
-                  if (d?.schedules) setSchedules(d.schedules);
+                  if (d?.schedules) {
+                    setSchedules(d.schedules);
+                    saveSnapshot({ schedules: d.schedules });
+                  }
                 });
               }}
               onPost={postPanelOp}
@@ -1115,7 +1102,10 @@ export function PteroWorkspace({
               canCreate={perms.includes("backups.create")}
               onRefresh={() => {
                 void fetchTabView("backups").then((d) => {
-                  if (d?.items) setBackups(d.items);
+                  if (d?.items) {
+                    setBackups(d.items);
+                    saveSnapshot({ backups: d.items });
+                  }
                 });
               }}
               onPost={postPanelOp}
@@ -1130,7 +1120,10 @@ export function PteroWorkspace({
               canEdit={canManage}
               onRefresh={() => {
                 void fetchTabView("network").then((d) => {
-                  if (d?.allocations) setAllocations(d.allocations);
+                  if (d?.allocations) {
+                    setAllocations(d.allocations);
+                    saveSnapshot({ allocations: d.allocations });
+                  }
                 });
               }}
               onPost={postPanelOp}
@@ -1146,7 +1139,10 @@ export function PteroWorkspace({
               canEdit={canManage}
               onRefresh={() => {
                 void fetchTabView("startup").then((d) => {
-                  if (d?.startup) setStartup(d.startup);
+                  if (d?.startup) {
+                    setStartup(d.startup);
+                    saveSnapshot({ startup: d.startup });
+                  }
                 });
               }}
               onPost={postPanelOp}
@@ -1169,7 +1165,10 @@ export function PteroWorkspace({
               loading={tabLoading}
               onRefresh={() => {
                 void fetchTabView("activity").then((d) => {
-                  if (d?.items) setActivity(d.items);
+                  if (d?.items) {
+                    setActivity(d.items);
+                    saveSnapshot({ activity: d.items });
+                  }
                 });
               }}
             />
