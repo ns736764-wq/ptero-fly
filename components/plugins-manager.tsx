@@ -16,8 +16,9 @@ import {
   Search,
   ServerCog,
   Trash2,
+  X,
 } from "lucide-react";
-import type { CatalogPlugin, CatalogVersion } from "@/app/api/plugins/catalog/route";
+import type { CatalogPlugin, CatalogPluginDetails, CatalogVersion } from "@/app/api/plugins/catalog/route";
 import { Badge, Button, Panel } from "./ui";
 import { formatFileSize, type ProviderItem } from "./workspace-views";
 
@@ -69,6 +70,13 @@ export function PluginsManager({
 
   const [versionPicker, setVersionPicker] = useState<{
     plugin: CatalogPlugin;
+    versions: CatalogVersion[];
+    loading: boolean;
+  } | null>(null);
+
+  const [pluginModal, setPluginModal] = useState<{
+    plugin: CatalogPlugin;
+    details: CatalogPluginDetails | null;
     versions: CatalogVersion[];
     loading: boolean;
   } | null>(null);
@@ -181,6 +189,57 @@ export function PluginsManager({
     if (targetPage < 1 || targetPage > totalPages || targetPage === page || searching) return;
     libraryTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     void runSearch(source, query, loader, gameVersion, targetPage);
+  }
+
+  useEffect(() => {
+    if (!pluginModal) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setPluginModal(null);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [pluginModal]);
+
+  async function openPluginModal(plugin: CatalogPlugin) {
+    setPluginModal({ plugin, details: null, versions: [], loading: true });
+    try {
+      const detailParams = new URLSearchParams({
+        action: "details",
+        source: plugin.source,
+        projectId: plugin.id,
+      });
+      const versionParams = new URLSearchParams({
+        action: "versions",
+        source: plugin.source,
+        projectId: plugin.id,
+      });
+      if (loader) versionParams.set("loader", loader);
+      if (gameVersion) versionParams.set("gameVersion", gameVersion);
+
+      const [detailRes, versionRes] = await Promise.all([
+        fetch(`/api/plugins/catalog?${detailParams.toString()}`, { cache: "no-store" }),
+        fetch(`/api/plugins/catalog?${versionParams.toString()}`, { cache: "no-store" }),
+      ]);
+      const detailData = detailRes.ok
+        ? ((await detailRes.json()) as { details?: CatalogPluginDetails })
+        : {};
+      const versionData = versionRes.ok
+        ? ((await versionRes.json()) as { versions?: CatalogVersion[] })
+        : {};
+
+      setPluginModal((prev) =>
+        prev && prev.plugin.id === plugin.id
+          ? {
+              plugin,
+              details: detailData.details || null,
+              versions: versionData.versions || [],
+              loading: false,
+            }
+          : prev
+      );
+    } catch {
+      setPluginModal((prev) => (prev ? { ...prev, loading: false } : null));
+    }
   }
 
   async function installFile(pluginKey: string, downloadUrl: string | null, filename: string) {
@@ -597,7 +656,16 @@ export function PluginsManager({
               return (
                 <div
                   key={`${plugin.source}-${plugin.id}`}
-                  className="flex flex-col justify-between gap-3 rounded-2xl border border-[#23283b] bg-[#090b12]/90 p-4 transition-colors hover:border-[#323a54]"
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => void openPluginModal(plugin)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      void openPluginModal(plugin);
+                    }
+                  }}
+                  className="flex cursor-pointer flex-col justify-between gap-3 rounded-2xl border border-[#23283b] bg-[#090b12]/90 p-4 text-left transition-colors hover:border-teal-500/50 focus:outline-none focus:ring-2 focus:ring-teal-500/40"
                 >
                   <div className="flex items-start gap-3.5">
                     {plugin.iconUrl ? (
@@ -644,7 +712,7 @@ export function PluginsManager({
                       ))}
                     </div>
 
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
                       <a
                         href={plugin.pageUrl}
                         target="_blank"
@@ -736,6 +804,234 @@ export function PluginsManager({
         )}
       </Panel>
       </div>
+
+      {/* Plugin Info Popup Modal */}
+      {pluginModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="plugin-modal-title"
+          onClick={() => setPluginModal(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[#2a3147] bg-[#0b0e17] shadow-2xl shadow-black/60"
+          >
+            {/* Modal Header */}
+            <div className="flex items-start justify-between gap-4 border-b border-[#1f2436] p-5">
+              <div className="flex min-w-0 items-start gap-3.5">
+                {pluginModal.plugin.iconUrl ? (
+                  <Image
+                    src={pluginModal.plugin.iconUrl}
+                    alt={pluginModal.plugin.title}
+                    width={52}
+                    height={52}
+                    className="h-13 w-13 shrink-0 rounded-xl border border-[#272d40] bg-[#131722] object-cover"
+                  />
+                ) : (
+                  <span className="inline-flex h-13 w-13 shrink-0 items-center justify-center rounded-xl border border-[#272d40] bg-[#131722] text-teal-300">
+                    <Package className="h-6 w-6" aria-hidden="true" />
+                  </span>
+                )}
+
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 id="plugin-modal-title" className="truncate text-lg font-bold text-white">
+                      {pluginModal.plugin.title}
+                    </h2>
+                    <Badge tone="neutral">{SOURCE_LABELS[pluginModal.plugin.source]}</Badge>
+                    {installedNamesLower.some((n) =>
+                      n.replace(/[^a-z0-9]/g, "").includes(pluginModal.plugin.slug.toLowerCase().replace(/[^a-z0-9]/g, ""))
+                    ) && (
+                      <Badge tone="green">
+                        <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                        <span>Installed</span>
+                      </Badge>
+                    )}
+                  </div>
+                  <p className="mt-0.5 text-xs text-slate-400">
+                    by <span className="text-slate-200">{pluginModal.plugin.author}</span>
+                    {pluginModal.details?.license ? ` • License: ${pluginModal.details.license}` : ""}
+                    {pluginModal.details?.updatedAt
+                      ? ` • Updated ${new Date(pluginModal.details.updatedAt).toLocaleDateString()}`
+                      : ""}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                aria-label="Close plugin details"
+                onClick={() => setPluginModal(null)}
+                className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[#272d40] bg-[#131722] text-slate-300 hover:border-[#3b4463] hover:text-white"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div className="flex-1 space-y-4 overflow-y-auto p-5 text-xs">
+              {/* Quick Stats Row */}
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                <div className="rounded-xl border border-[#1f2436] bg-[#07090f] px-3 py-2">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-500">Downloads</div>
+                  <div className="mt-0.5 font-mono text-sm font-bold text-white">
+                    {formatDownloads(pluginModal.plugin.downloads)}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-[#1f2436] bg-[#07090f] px-3 py-2">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-500">
+                    {pluginModal.plugin.source === "hangar" ? "Stars" : "Followers"}
+                  </div>
+                  <div className="mt-0.5 font-mono text-sm font-bold text-white">
+                    {pluginModal.details?.followers != null ? formatDownloads(pluginModal.details.followers) : "—"}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-[#1f2436] bg-[#07090f] px-3 py-2">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-500">Loaders</div>
+                  <div className="mt-0.5 truncate font-mono text-xs font-semibold text-slate-200">
+                    {pluginModal.details?.loaders.length ? pluginModal.details.loaders.join(", ") : "—"}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-[#1f2436] bg-[#07090f] px-3 py-2">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-500">MC Versions</div>
+                  <div className="mt-0.5 truncate font-mono text-xs font-semibold text-slate-200">
+                    {pluginModal.details?.gameVersions.length
+                      ? pluginModal.details.gameVersions.slice(0, 4).join(", ")
+                      : "—"}
+                  </div>
+                </div>
+              </div>
+
+              {/* Categories & Links */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {pluginModal.plugin.categories.map((cat) => (
+                    <Badge key={cat} tone="neutral">
+                      {cat}
+                    </Badge>
+                  ))}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={pluginModal.plugin.pageUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#272d40] bg-[#131722] px-2.5 py-1 text-[11px] font-medium text-teal-300 hover:border-teal-500/50 hover:text-teal-200"
+                  >
+                    <span>{SOURCE_LABELS[pluginModal.plugin.source]} Page</span>
+                    <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                  </a>
+                  {pluginModal.details?.links.map((lnk) => (
+                    <a
+                      key={`${lnk.label}-${lnk.url}`}
+                      href={lnk.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#272d40] bg-[#131722] px-2.5 py-1 text-[11px] font-medium text-slate-300 hover:text-white"
+                    >
+                      <span>{lnk.label}</span>
+                      <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                    </a>
+                  ))}
+                </div>
+              </div>
+
+              {/* Description */}
+              <div className="rounded-xl border border-[#1f2436] bg-[#07090f] p-4">
+                <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">About Plugin</h3>
+                {pluginModal.loading && !pluginModal.details ? (
+                  <div className="space-y-2 text-slate-300">
+                    <p>{pluginModal.plugin.description}</p>
+                    <div className="flex items-center gap-2 pt-1 text-slate-400">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-teal-300" aria-hidden="true" />
+                      <span>Loading full plugin details…</span>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="max-h-60 overflow-y-auto whitespace-pre-line text-xs leading-relaxed text-slate-200">
+                    {pluginModal.details?.body || pluginModal.plugin.description || "No description provided."}
+                  </div>
+                )}
+              </div>
+
+              {/* Available Builds */}
+              <div className="space-y-2">
+                <h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  Available Builds ({pluginModal.versions.length})
+                </h3>
+                {pluginModal.loading ? (
+                  <div className="flex items-center gap-2 py-3 text-slate-400">
+                    <Loader2 className="h-4 w-4 animate-spin text-teal-300" aria-hidden="true" />
+                    <span>Loading versions…</span>
+                  </div>
+                ) : pluginModal.versions.length === 0 ? (
+                  <p className="text-slate-400">No downloadable JAR builds found for the current filters.</p>
+                ) : (
+                  <div className="max-h-44 space-y-1.5 overflow-y-auto pr-1">
+                    {pluginModal.versions.slice(0, 12).map((v) => {
+                      const busy = installingId === v.id;
+                      return (
+                        <div
+                          key={v.id}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#1f2436] bg-[#07090f] px-3 py-2"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate font-mono font-semibold text-white">{v.filename}</div>
+                            <div className="truncate text-[11px] text-slate-400">
+                              {v.versionNumber} • {v.gameVersions.slice(0, 4).join(", ") || "All MC"}
+                            </div>
+                          </div>
+                          <Button
+                            type="button"
+                            variant="teal"
+                            size="sm"
+                            disabled={busy || isPreview || !v.downloadUrl}
+                            onClick={() => void installFile(v.id, v.downloadUrl, v.filename)}
+                          >
+                            {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <Download className="h-3.5 w-3.5" aria-hidden="true" />}
+                            <span>{busy ? "Installing…" : "Install"}</span>
+                          </Button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Modal Footer */}
+            <div className="flex items-center justify-end gap-2 border-t border-[#1f2436] bg-[#080a11] px-5 py-3">
+              <Button type="button" variant="default" size="sm" onClick={() => setPluginModal(null)}>
+                Close
+              </Button>
+              <Button
+                type="button"
+                variant="teal"
+                size="sm"
+                disabled={installingId === pluginModal.plugin.id || isPreview}
+                title={isPreview ? "Sign in with a live server to install" : `Install ${pluginModal.plugin.title} into /plugins`}
+                onClick={() => {
+                  const first = pluginModal.versions.find((v) => v.downloadUrl) || pluginModal.versions[0];
+                  if (first?.downloadUrl) {
+                    void installFile(pluginModal.plugin.id, first.downloadUrl, first.filename);
+                  } else {
+                    void handleQuickInstall(pluginModal.plugin);
+                  }
+                }}
+              >
+                {installingId === pluginModal.plugin.id ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                <span>Install Latest</span>
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

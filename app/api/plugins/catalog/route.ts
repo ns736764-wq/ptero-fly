@@ -33,6 +33,30 @@ export type CatalogVersion = {
   publishedAt: string;
 };
 
+export type CatalogPluginDetails = {
+  body: string;
+  license: string | null;
+  updatedAt: string | null;
+  followers: number | null;
+  gameVersions: string[];
+  loaders: string[];
+  links: Array<{ label: string; url: string }>;
+};
+
+function cleanDescriptionText(raw: string, maxLen = 2400): string {
+  const cleaned = raw
+    .replace(/<[^>]+>/g, " ")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/[*_`~>]/g, "")
+    .replace(/\r\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  if (cleaned.length <= maxLen) return cleaned;
+  return `${cleaned.slice(0, maxLen).trimEnd()}…`;
+}
+
 type ModrinthHit = {
   project_id: string;
   slug: string;
@@ -122,6 +146,134 @@ export async function GET(request: Request) {
   const action = url.searchParams.get("action") || "search";
 
   try {
+    if (action === "details") {
+      const projectId = String(url.searchParams.get("projectId") || "").trim();
+      if (!projectId) {
+        return NextResponse.json({ error: "Missing projectId" }, { status: 400 });
+      }
+
+      if (source === "modrinth") {
+        const res = await fetch(`https://api.modrinth.com/v2/project/${encodeURIComponent(projectId)}`, {
+          headers: { "User-Agent": "Ptero-fly/1.0 (https://ptero-fly.vercel.app)" },
+          signal: AbortSignal.timeout(8000),
+          cache: "no-store",
+        });
+        if (!res.ok) {
+          return NextResponse.json({ error: "Failed to load Modrinth details" }, { status: 502 });
+        }
+        const p = (await res.json()) as {
+          body?: string;
+          description?: string;
+          updated?: string;
+          followers?: number;
+          license?: { id?: string; name?: string };
+          game_versions?: string[];
+          loaders?: string[];
+          source_url?: string | null;
+          wiki_url?: string | null;
+          issues_url?: string | null;
+          discord_url?: string | null;
+        };
+        const links: Array<{ label: string; url: string }> = [];
+        if (p.source_url) links.push({ label: "Source", url: p.source_url });
+        if (p.wiki_url) links.push({ label: "Wiki", url: p.wiki_url });
+        if (p.issues_url) links.push({ label: "Issues", url: p.issues_url });
+        if (p.discord_url) links.push({ label: "Discord", url: p.discord_url });
+
+        const details: CatalogPluginDetails = {
+          body: cleanDescriptionText(p.body || p.description || ""),
+          license: p.license?.id || p.license?.name || null,
+          updatedAt: p.updated || null,
+          followers: typeof p.followers === "number" ? p.followers : null,
+          gameVersions: (p.game_versions || []).slice(-10).reverse(),
+          loaders: p.loaders || [],
+          links,
+        };
+        return NextResponse.json({ details });
+      }
+
+      if (source === "hangar") {
+        const res = await fetch(`https://hangar.papermc.io/api/v1/projects/${encodeURIComponent(projectId)}`, {
+          headers: { Accept: "application/json", "User-Agent": "Ptero-fly/1.0" },
+          signal: AbortSignal.timeout(8000),
+          cache: "no-store",
+        });
+        if (!res.ok) {
+          return NextResponse.json({ error: "Failed to load Hangar details" }, { status: 502 });
+        }
+        const p = (await res.json()) as {
+          description?: string;
+          lastUpdated?: string;
+          stats?: { stars?: number };
+          supportedPlatforms?: Record<string, string[]>;
+          settings?: {
+            license?: { name?: string; type?: string };
+            links?: Array<{ links?: Array<{ name?: string; url?: string }> }>;
+          };
+        };
+        const links = (p.settings?.links || [])
+          .flatMap((group) => group.links || [])
+          .filter((l): l is { name: string; url: string } => Boolean(l.name && l.url))
+          .slice(0, 6)
+          .map((l) => ({ label: l.name, url: l.url }));
+
+        const supportedPlatforms = p.supportedPlatforms || {};
+        const loaders = Object.keys(supportedPlatforms).map((k) => k.toLowerCase());
+        const gameVersions = Array.from(new Set(Object.values(supportedPlatforms).flat())).slice(-10).reverse();
+
+        const details: CatalogPluginDetails = {
+          body: cleanDescriptionText(p.description || ""),
+          license: p.settings?.license?.name || p.settings?.license?.type || null,
+          updatedAt: p.lastUpdated || null,
+          followers: typeof p.stats?.stars === "number" ? p.stats.stars : null,
+          gameVersions,
+          loaders,
+          links,
+        };
+        return NextResponse.json({ details });
+      }
+
+      // CurseForge details
+      const cfKey = process.env.CURSEFORGE_API_KEY || "";
+      if (!cfKey) {
+        return NextResponse.json({ error: "CurseForge API key required", needsKey: true }, { status: 400 });
+      }
+      const res = await fetch(`https://api.curseforge.com/v1/mods/${encodeURIComponent(projectId)}`, {
+        headers: { "x-api-key": cfKey, Accept: "application/json" },
+        signal: AbortSignal.timeout(8000),
+        cache: "no-store",
+      });
+      if (!res.ok) {
+        return NextResponse.json({ error: "Failed to load CurseForge details" }, { status: 502 });
+      }
+      const payload = (await res.json()) as {
+        data?: {
+          summary?: string;
+          dateModified?: string;
+          links?: { websiteUrl?: string; wikiUrl?: string; issuesUrl?: string; sourceUrl?: string };
+          latestFilesIndexes?: Array<{ gameVersion?: string }>;
+        };
+      };
+      const mod = payload.data;
+      const links: Array<{ label: string; url: string }> = [];
+      if (mod?.links?.sourceUrl) links.push({ label: "Source", url: mod.links.sourceUrl });
+      if (mod?.links?.wikiUrl) links.push({ label: "Wiki", url: mod.links.wikiUrl });
+      if (mod?.links?.issuesUrl) links.push({ label: "Issues", url: mod.links.issuesUrl });
+
+      const details: CatalogPluginDetails = {
+        body: cleanDescriptionText(mod?.summary || ""),
+        license: null,
+        updatedAt: mod?.dateModified || null,
+        followers: null,
+        gameVersions: Array.from(
+          new Set((mod?.latestFilesIndexes || []).map((f) => f.gameVersion).filter((v): v is string => Boolean(v)))
+        ).slice(0, 10),
+        loaders: ["bukkit"],
+        links,
+      };
+      return NextResponse.json({ details });
+    }
+
     if (action === "versions") {
       const projectId = String(url.searchParams.get("projectId") || "").trim();
       const loader = String(url.searchParams.get("loader") || "").trim().toLowerCase();
