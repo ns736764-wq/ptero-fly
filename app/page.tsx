@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import {
   Archive,
   CheckCircle2,
@@ -63,13 +64,26 @@ export default async function Home({
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
   const query = await searchParams;
+  if (query.code) {
+    redirect(`/auth/callback?code=${encodeURIComponent(query.code)}`);
+  }
+  if (query.token_hash && query.type) {
+    redirect(
+      `/auth/confirm?token_hash=${encodeURIComponent(query.token_hash)}&type=${encodeURIComponent(query.type)}`
+    );
+  }
   const configured = Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
   const workspace = configured ? await loadWorkspace().catch(() => undefined) : null;
   const user = workspace?.user ?? null;
   const servers = workspace?.servers ?? {};
   const available = workspace?.rows.filter((row) => Object.hasOwn(servers, row.server_id)) || [];
   const selected = query.server ? available.find((row) => row.server_id === query.server) : available[0];
-  const notice = query.message && Object.hasOwn(notices, query.message) ? notices[query.message] : null;
+  const notice =
+    query.message && Object.hasOwn(notices, query.message)
+      ? notices[query.message]
+      : query.error_description
+        ? { text: String(query.error_description).slice(0, 180), tone: "red" as const }
+        : null;
 
   if (!user) {
     return (
