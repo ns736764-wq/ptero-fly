@@ -187,6 +187,7 @@ export default async function PreviewPage({
     network: "Network",
     startup: "Startup",
     settings: "Settings",
+    account: "Account & Keys",
     activity: "Activity",
     add: "Add Server",
   };

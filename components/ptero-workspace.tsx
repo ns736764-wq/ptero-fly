@@ -19,6 +19,7 @@ import {
   Globe,
   HardDrive,
   Home,
+  KeyRound,
   LogOut,
   MemoryStick,
   Network,
@@ -41,6 +42,7 @@ import {
 } from "lucide-react";
 import { logout } from "@/app/actions";
 import { rolePermissions } from "@/lib/permissions";
+import { type AccountSnapshot } from "./account-tab";
 import { CopyButton } from "./copy-button";
 import { type NavTabId } from "./panel-shell";
 import type { SafeServer } from "./ptero-tabs";
@@ -75,6 +77,7 @@ const InteractiveSettingsTab = dynamic(() => import("./ptero-tabs").then((m) => 
 const InteractiveActivityTab = dynamic(() => import("./ptero-tabs").then((m) => m.InteractiveActivityTab));
 const InteractiveSubusersTab = dynamic(() => import("./ptero-tabs").then((m) => m.InteractiveSubusersTab));
 const InteractiveDatabasesTab = dynamic(() => import("./ptero-tabs").then((m) => m.InteractiveDatabasesTab));
+const InteractiveAccountTab = dynamic(() => import("./account-tab").then((m) => m.InteractiveAccountTab));
 
 function stripAnsi(input: string) {
   return input.replace(/\x1b\[[0-9;]*[a-zA-Z]/g, "").replace(/\r/g, "");
@@ -116,6 +119,7 @@ const navIconMap: Record<NavTabId, React.ReactNode> = {
   network: <Network className="h-4 w-4" aria-hidden="true" />,
   startup: <Sliders className="h-4 w-4" aria-hidden="true" />,
   settings: <Settings className="h-4 w-4" aria-hidden="true" />,
+  account: <KeyRound className="h-4 w-4" aria-hidden="true" />,
   activity: <Activity className="h-4 w-4" aria-hidden="true" />,
   add: <PlusCircle className="h-4 w-4" aria-hidden="true" />,
 };
@@ -133,6 +137,7 @@ const navLabels: Record<NavTabId, string> = {
   network: "Network",
   startup: "Startup",
   settings: "Settings",
+  account: "Account & Keys",
   activity: "Audit Log",
   add: "Add Server",
 };
@@ -186,6 +191,9 @@ export function PteroWorkspace({
   const [activity, setActivity] = useState<ActivityItem[] | null>(null);
   const [subusers, setSubusers] = useState<SubuserItem[] | null>(null);
   const [databases, setDatabases] = useState<DatabaseItem[] | null>(null);
+  const [accountData, setAccountData] = useState<AccountSnapshot | null>(null);
+  const [activityPage, setActivityPage] = useState(1);
+  const [activityTotalPages, setActivityTotalPages] = useState(1);
   const [tabLoading, setTabLoading] = useState(false);
 
   const logBoxRef = useRef<HTMLDivElement | null>(null);
@@ -217,7 +225,7 @@ export function PteroWorkspace({
     ...(activeServer.hasToken
       ? (["files", "plugins", "schedules", "backups", "network"] as NavTabId[])
       : []),
-    ...(activeServer.hasToken && canManage ? (["databases", "startup", "users"] as NavTabId[]) : []),
+    ...(activeServer.hasToken && canManage ? (["databases", "startup", "users", "account"] as NavTabId[]) : []),
     "settings",
     ...(activeServer.hasToken ? (["activity"] as NavTabId[]) : []),
   ];
@@ -303,9 +311,10 @@ export function PteroWorkspace({
           }
         });
       } else if (next === "activity" && activity === null) {
-        void fetchTabView("activity").then((d) => {
+        void fetchTabView("activity", `&page=${activityPage}`).then((d) => {
           if (d?.items) {
             setActivity(d.items);
+            if (d.pagination?.total_pages) setActivityTotalPages(d.pagination.total_pages);
             saveSnapshot({ activity: d.items });
           }
         });
@@ -323,13 +332,26 @@ export function PteroWorkspace({
             saveSnapshot({ databases: d.databases });
           }
         });
+      } else if (next === "account" && canManage && accountData === null) {
+        void fetchTabView("account").then((d) => {
+          if (d) {
+            setAccountData({
+              account: d.account ?? null,
+              sshKeys: d.sshKeys ?? null,
+              apiKeys: d.apiKeys ?? null,
+              accountActivity: d.accountActivity ?? null,
+            });
+          }
+        });
       }
     },
     [
+      accountData,
       activeServer.hasToken,
       activeServer.id,
       activeTab,
       activity,
+      activityPage,
       allocations,
       canManage,
       databases,
@@ -637,6 +659,17 @@ export function PteroWorkspace({
             } else if (ev === "console output" && typeof args[0] === "string") {
               const clean = stripAnsi(args[0]).trimEnd();
               if (clean) setLogs((prev) => [...prev.slice(-240), clean]);
+            } else if ((ev === "install output" || ev === "daemon message" || ev === "transfer logs") && typeof args[0] === "string") {
+              const clean = stripAnsi(args[0]).trimEnd();
+              if (clean) {
+                const prefix = ev === "install output" ? "[Install]" : ev === "transfer logs" ? "[Transfer]" : "[Daemon]";
+                setLogs((prev) => [...prev.slice(-240), `${prefix} ${clean}`]);
+              }
+            } else if (ev === "install completed") {
+              setToast({ text: "Server installation / reinstall completed.", tone: "green" });
+              setLogs((prev) => [...prev.slice(-240), "[Install] Installation completed."]);
+            } else if (ev === "transfer status" && typeof args[0] === "string") {
+              setToast({ text: `Server transfer status: ${args[0]}`, tone: "green" });
             } else if (ev === "status" && typeof args[0] === "string") {
               setUsage((prev) => ({
                 attributes: { current_state: String(args[0]), resources: prev?.attributes?.resources },
@@ -1381,6 +1414,7 @@ export function PteroWorkspace({
 
           {activeTab === "users" && (
             <InteractiveSubusersTab
+              serverId={activeServer.id}
               subusers={subusers}
               loading={tabLoading}
               canManage={canManage}
@@ -1491,14 +1525,48 @@ export function PteroWorkspace({
             />
           )}
 
+          {activeTab === "account" && (
+            <InteractiveAccountTab
+              serverId={activeServer.id}
+              data={accountData}
+              loading={tabLoading}
+              canManage={canManage}
+              onRefresh={() => {
+                void fetchTabView("account").then((d) => {
+                  if (d) {
+                    setAccountData({
+                      account: d.account ?? null,
+                      sshKeys: d.sshKeys ?? null,
+                      apiKeys: d.apiKeys ?? null,
+                      accountActivity: d.accountActivity ?? null,
+                    });
+                  }
+                });
+              }}
+              onPost={postPanelOp}
+            />
+          )}
+
           {activeTab === "activity" && (
             <InteractiveActivityTab
               items={activity}
               loading={tabLoading}
-              onRefresh={() => {
-                void fetchTabView("activity").then((d) => {
+              page={activityPage}
+              totalPages={activityTotalPages}
+              onPageChange={(nextPage) => {
+                setActivityPage(nextPage);
+                void fetchTabView("activity", `&page=${nextPage}`).then((d) => {
                   if (d?.items) {
                     setActivity(d.items);
+                    if (d.pagination?.total_pages) setActivityTotalPages(d.pagination.total_pages);
+                  }
+                });
+              }}
+              onRefresh={() => {
+                void fetchTabView("activity", `&page=${activityPage}`).then((d) => {
+                  if (d?.items) {
+                    setActivity(d.items);
+                    if (d.pagination?.total_pages) setActivityTotalPages(d.pagination.total_pages);
                     saveSnapshot({ activity: d.items });
                   }
                 });

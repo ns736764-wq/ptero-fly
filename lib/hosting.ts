@@ -1,6 +1,6 @@
 import "server-only";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
-import { panelFetch, validatePanelUrl } from "./panel-network";
+import { panelFetch, validatePanelUrl, validateRemoteHttpsUrl } from "./panel-network";
 import { decryptToken } from "./token-storage";
 import { cookies } from "next/headers";
 import { createClient } from "./supabase/server";
@@ -32,7 +32,7 @@ type ConnectedRow = {
   sftp: string | null;
 };
 
-export { validatePanelUrl };
+export { validatePanelUrl, validateRemoteHttpsUrl };
 
 export function slugifyServerId(raw: string): string {
   const slug = raw
@@ -299,20 +299,16 @@ export async function access(id: string, required: Permission, { fresh = false }
   throw Error(member ? "Server unavailable" : "Access denied");
 }
 
-export async function clientApi(server: Server, path: string, body?: object) {
-  return clientApiRequest(server, body ? "POST" : "GET", path, body);
-}
-
-export async function clientApiRequest(
+async function sendPanelApiRequest(
   server: Server,
+  fullPath: string,
   method: "GET" | "POST" | "PUT" | "DELETE",
-  path: string,
   body?: object | string,
   contentType = "application/json",
   timeoutMs = 8000
 ) {
   if (!server.token) throw Error("Provider API unavailable");
-  const url = new URL("/api/client/servers/" + server.identifier + path, server.panel);
+  const url = new URL(fullPath, server.panel);
   const response = await panelFetch(url, {
     method,
     cache: "no-store",
@@ -336,6 +332,38 @@ export async function clientApiRequest(
   } catch {
     return text;
   }
+}
+
+export async function clientApi(server: Server, path: string, body?: object) {
+  return clientApiRequest(server, body ? "POST" : "GET", path, body);
+}
+
+export async function clientApiRequest(
+  server: Server,
+  method: "GET" | "POST" | "PUT" | "DELETE",
+  path: string,
+  body?: object | string,
+  contentType = "application/json",
+  timeoutMs = 8000
+) {
+  return sendPanelApiRequest(
+    server,
+    "/api/client/servers/" + server.identifier + path,
+    method,
+    body,
+    contentType,
+    timeoutMs
+  );
+}
+
+export async function clientAccountApiRequest(
+  server: Server,
+  method: "GET" | "POST" | "PUT" | "DELETE",
+  path: string,
+  body?: object,
+  timeoutMs = 8000
+) {
+  return sendPanelApiRequest(server, "/api/client" + path, method, body, "application/json", timeoutMs);
 }
 
 type PteroServerEntry = {

@@ -77,7 +77,7 @@ export type SafeServer = {
   role: "owner" | "operator" | "viewer";
 };
 
-type PanelPostFn = (body: Record<string, unknown>) => Promise<{ ok: boolean; error?: string; [k: string]: unknown }>;
+export type PanelPostFn = (body: Record<string, unknown>) => Promise<{ ok: boolean; error?: string; [k: string]: unknown }>;
 
 export function InteractiveFilesTab({
   serverId,
@@ -111,6 +111,11 @@ export function InteractiveFilesTab({
   const [showNewFile, setShowNewFile] = useState(false);
   const [renameTarget, setRenameTarget] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
+  const [showPullUrl, setShowPullUrl] = useState(false);
+  const [pullUrl, setPullUrl] = useState("");
+  const [pullFilename, setPullFilename] = useState("");
+  const [chmodTarget, setChmodTarget] = useState<string | null>(null);
+  const [chmodMode, setChmodMode] = useState("0755");
   const [feedback, setFeedback] = useState<{ text: string; tone: "ok" | "err" } | null>(null);
   const uploadInputRef = useRef<HTMLInputElement>(null);
 
@@ -306,6 +311,50 @@ export function InteractiveFilesTab({
     }
   }
 
+  async function handlePullUrl(e: React.FormEvent) {
+    e.preventDefault();
+    const url = pullUrl.trim();
+    if (!url) return;
+    setSaving(true);
+    setFeedback(null);
+    const res = await onPost({
+      op: "pullFile",
+      directory: dir,
+      url,
+      ...(pullFilename.trim() ? { filename: pullFilename.trim() } : {}),
+    });
+    setSaving(false);
+    if (res.ok) {
+      setPullUrl("");
+      setPullFilename("");
+      setShowPullUrl(false);
+      setFeedback({ text: `Downloaded remote file into ${dir}.`, tone: "ok" });
+      onRefresh();
+    } else {
+      setFeedback({ text: res.error || "Remote URL download failed", tone: "err" });
+    }
+  }
+
+  async function handleChmod(e: React.FormEvent) {
+    e.preventDefault();
+    if (!chmodTarget || !chmodMode.trim()) return;
+    setSaving(true);
+    setFeedback(null);
+    const res = await onPost({
+      op: "chmodFiles",
+      root: dir,
+      files: [{ file: chmodTarget, mode: chmodMode.trim() }],
+    });
+    setSaving(false);
+    if (res.ok) {
+      setFeedback({ text: `Updated permissions on ${chmodTarget} to ${chmodMode.trim()}.`, tone: "ok" });
+      setChmodTarget(null);
+      onRefresh();
+    } else {
+      setFeedback({ text: res.error || "Failed to update file permissions", tone: "err" });
+    }
+  }
+
   async function handleDecompress(file: string) {
     setSaving(true);
     setFeedback(null);
@@ -415,6 +464,10 @@ export function InteractiveFilesTab({
                 {uploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <Upload className="h-3.5 w-3.5 text-orange-300" aria-hidden="true" />}
                 <span>{uploading ? "Uploading…" : "Upload"}</span>
               </Button>
+              <Button type="button" variant="default" size="sm" onClick={() => setShowPullUrl((v) => !v)}>
+                <Download className="h-3.5 w-3.5 text-orange-300" aria-hidden="true" />
+                <span>Pull URL</span>
+              </Button>
               <Button type="button" variant="default" size="sm" onClick={() => setShowNewFolder((v) => !v)}>
                 <FolderPlus className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
                 <span>New Folder</span>
@@ -497,6 +550,64 @@ export function InteractiveFilesTab({
           />
           <Button type="submit" variant="teal" size="sm">Open Editor</Button>
           <Button type="button" variant="ghost" size="sm" onClick={() => setShowNewFile(false)}>Cancel</Button>
+        </form>
+      )}
+
+      {showPullUrl && (
+        <form onSubmit={handlePullUrl} className="grid grid-cols-1 gap-2 rounded-xl border border-orange-500/35 bg-[#0e111a]/90 p-3 sm:grid-cols-[1fr_220px_auto]">
+          <input
+            type="url"
+            required
+            aria-label="Remote file HTTPS URL"
+            value={pullUrl}
+            onChange={(e) => setPullUrl(e.target.value)}
+            placeholder="https://example.com/world.zip"
+            className="h-9 rounded-lg border border-[#272d40] bg-[#07090f] px-3 font-mono text-xs text-white placeholder:text-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+          />
+          <input
+            aria-label="Optional saved filename"
+            value={pullFilename}
+            onChange={(e) => setPullFilename(e.target.value)}
+            placeholder="Filename (optional)"
+            className="h-9 rounded-lg border border-[#272d40] bg-[#07090f] px-3 font-mono text-xs text-white placeholder:text-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+          />
+          <div className="flex items-center gap-1.5">
+            <Button type="submit" variant="teal" size="sm" disabled={saving}>
+              {saving ? "Pulling…" : "Download Here"}
+            </Button>
+            <Button type="button" variant="ghost" size="sm" onClick={() => setShowPullUrl(false)}>
+              Cancel
+            </Button>
+          </div>
+        </form>
+      )}
+
+      {chmodTarget && (
+        <form onSubmit={handleChmod} className="flex flex-wrap items-center gap-2 rounded-xl border border-orange-500/35 bg-[#0e111a]/90 p-3">
+          <span className="text-xs text-slate-300">
+            Permissions (<code className="font-mono text-white">{chmodTarget}</code>):
+          </span>
+          <input
+            aria-label={`Octal permission mode for ${chmodTarget}`}
+            value={chmodMode}
+            onChange={(e) => setChmodMode(e.target.value)}
+            placeholder="0755"
+            pattern="[0-7]{3,4}"
+            required
+            className="h-8 w-24 rounded-lg border border-[#272d40] bg-[#07090f] px-2.5 font-mono text-xs text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+          />
+          {(["0755", "0644", "0700"] as const).map((presetMode) => (
+            <button
+              key={presetMode}
+              type="button"
+              onClick={() => setChmodMode(presetMode)}
+              className="cursor-pointer rounded border border-[#272d40] bg-[#131722] px-2 py-1 font-mono text-[11px] text-slate-300 hover:text-orange-300"
+            >
+              {presetMode}
+            </button>
+          ))}
+          <Button type="submit" variant="teal" size="sm" disabled={saving}>Apply Chmod</Button>
+          <Button type="button" variant="ghost" size="sm" onClick={() => setChmodTarget(null)}>Cancel</Button>
         </form>
       )}
 
@@ -645,6 +756,18 @@ export function InteractiveFilesTab({
                           <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setChmodTarget(a.name);
+                          setChmodMode("0755");
+                        }}
+                        aria-label={`Permissions ${a.name}`}
+                        title="Change permissions (chmod)"
+                        className="cursor-pointer rounded-md p-1.5 text-slate-400 hover:bg-white/[0.06] hover:text-orange-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+                      >
+                        <Shield className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
                       <button
                         type="button"
                         onClick={() => {
@@ -2262,23 +2385,50 @@ function relativeTime(iso: string) {
 export function InteractiveActivityTab({
   items,
   loading,
+  page = 1,
+  totalPages = 1,
+  onPageChange,
   onRefresh,
 }: {
   items: ActivityItem[] | null;
   loading: boolean;
+  page?: number;
+  totalPages?: number;
+  onPageChange?: (nextPage: number) => void;
   onRefresh: () => void;
 }) {
+  const [filterText, setFilterText] = useState("");
+  const q = filterText.trim().toLowerCase();
+  const visibleItems = (items || []).filter(({ attributes: a }) => {
+    if (!q) return true;
+    const actor = a.relationships?.actor?.attributes?.username || a.relationships?.actor?.attributes?.email || "";
+    return (
+      a.event.toLowerCase().includes(q) ||
+      actor.toLowerCase().includes(q) ||
+      (a.ip || "").toLowerCase().includes(q)
+    );
+  });
+
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-lg font-semibold text-white">Audit Log</h1>
-          <p className="text-xs text-slate-400">Timeline of power, file, plugin, schedule, and subuser events</p>
+          <p className="text-xs text-slate-400">Timeline of power, file, plugin, schedule, and subuser events with actor attribution</p>
         </div>
-        <Button type="button" variant="default" size="sm" onClick={onRefresh} disabled={loading}>
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
-          <span>Refresh</span>
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            aria-label="Filter activity events or actor"
+            value={filterText}
+            onChange={(e) => setFilterText(e.target.value)}
+            placeholder="Filter event, actor, or IP…"
+            className="h-8 w-48 rounded-lg border border-[#272d40] bg-[#07090f] px-2.5 text-xs text-white placeholder:text-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+          />
+          <Button type="button" variant="default" size="sm" onClick={onRefresh} disabled={loading}>
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
+            <span>Refresh</span>
+          </Button>
+        </div>
       </div>
 
       {loading && !items ? (
@@ -2286,37 +2436,55 @@ export function InteractiveActivityTab({
           <Loader2 className="h-4 w-4 animate-spin text-orange-300" aria-hidden="true" />
           <span>Loading audit log…</span>
         </Panel>
-      ) : !items || items.length === 0 ? (
+      ) : !items || visibleItems.length === 0 ? (
         <Panel>
           <p className="text-center text-sm text-slate-400">
-            {items ? "No recent activity recorded." : "Activity log unavailable for this API key (requires activity.read)."}
+            {items ? (q ? "No events match your filter." : "No recent activity recorded.") : "Activity log unavailable for this API key (requires activity.read)."}
           </p>
         </Panel>
       ) : (
-        <div className="relative space-y-4 pl-6 before:absolute before:bottom-3 before:left-2.5 before:top-3 before:w-px before:bg-[#23283b]">
-          {items.map(({ attributes: a }, idx) => {
-            const meta = formatActivityMeta(a.event, a.properties);
-            return (
-              <div key={`${a.timestamp}-${idx}`} className="relative flex flex-wrap items-start justify-between gap-3 rounded-xl border border-[#23283b] bg-[#0e111a]/90 px-4 py-3 text-sm backdrop-blur-md">
-                <span className="absolute -left-6 top-4 inline-flex h-5 w-5 items-center justify-center rounded-full border border-[#272d40] bg-[#090b12] text-orange-300">
-                  <Activity className="h-3 w-3" aria-hidden="true" />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="text-xs font-semibold text-white">{meta.title}</p>
-                    <Badge tone={meta.tone}>{a.event}</Badge>
+        <div className="space-y-4">
+          <div className="relative space-y-4 pl-6 before:absolute before:bottom-3 before:left-2.5 before:top-3 before:w-px before:bg-[#23283b]">
+            {visibleItems.map(({ attributes: a }, idx) => {
+              const meta = formatActivityMeta(a.event, a.properties);
+              const actor =
+                a.relationships?.actor?.attributes?.username || a.relationships?.actor?.attributes?.email;
+              return (
+                <div key={`${a.timestamp}-${idx}`} className="relative flex flex-wrap items-start justify-between gap-3 rounded-xl border border-[#23283b] bg-[#0e111a]/90 px-4 py-3 text-sm backdrop-blur-md">
+                  <span className="absolute -left-6 top-4 inline-flex h-5 w-5 items-center justify-center rounded-full border border-[#272d40] bg-[#090b12] text-orange-300">
+                    <Activity className="h-3 w-3" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-xs font-semibold text-white">{meta.title}</p>
+                      <Badge tone={meta.tone}>{a.event}</Badge>
+                      {actor && <Badge tone="neutral">@{actor}</Badge>}
+                    </div>
+                    {meta.detail && (
+                      <p className="mt-1 truncate font-mono text-xs text-slate-300">{meta.detail}</p>
+                    )}
+                    <p className="mt-1 text-[11px] text-slate-400">
+                      {relativeTime(a.timestamp)} · {new Date(a.timestamp).toLocaleString()}
+                      {a.ip ? ` · ${a.ip}` : ""}
+                    </p>
                   </div>
-                  {meta.detail && (
-                    <p className="mt-1 truncate font-mono text-xs text-slate-300">{meta.detail}</p>
-                  )}
-                  <p className="mt-1 text-[11px] text-slate-400">
-                    {relativeTime(a.timestamp)} · {new Date(a.timestamp).toLocaleString()}
-                    {a.ip ? ` · ${a.ip}` : ""}
-                  </p>
                 </div>
+              );
+            })}
+          </div>
+          {onPageChange && totalPages > 1 && (
+            <div className="flex items-center justify-between rounded-xl border border-[#23283b] bg-[#090b12]/90 px-4 py-2 text-xs text-slate-400">
+              <span>Page {page} of {totalPages}</span>
+              <div className="flex items-center gap-2">
+                <Button type="button" variant="default" size="sm" disabled={loading || page <= 1} onClick={() => onPageChange(page - 1)}>
+                  Previous
+                </Button>
+                <Button type="button" variant="default" size="sm" disabled={loading || page >= totalPages} onClick={() => onPageChange(page + 1)}>
+                  Next
+                </Button>
               </div>
-            );
-          })}
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -2381,12 +2549,14 @@ const ALL_SUBUSER_PERMISSIONS = [
 ];
 
 export function InteractiveSubusersTab({
+  serverId,
   subusers,
   loading,
   canManage,
   onRefresh,
   onPost,
 }: {
+  serverId?: string;
   subusers: SubuserItem[] | null;
   loading: boolean;
   canManage: boolean;
@@ -2398,9 +2568,30 @@ export function InteractiveSubusersTab({
   const [preset, setPreset] = useState<"operator" | "developer" | "viewer">("operator");
   const [editingUuid, setEditingUuid] = useState<string | null>(null);
   const [editPerms, setEditPerms] = useState<string[]>([]);
+  const [availablePerms, setAvailablePerms] = useState<string[]>(ALL_SUBUSER_PERMISSIONS);
   const [confirmRemoveUuid, setConfirmRemoveUuid] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ text: string; tone: "green" | "red" } | null>(null);
+
+  async function discoverPanelPermissions() {
+    if (!serverId) return;
+    try {
+      const res = await fetch(`/api/servers/${encodeURIComponent(serverId)}/panel?view=permissions`, {
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as { permissions?: Record<string, { keys?: Record<string, string> }> };
+      if (!data.permissions) return;
+      const discovered = Object.entries(data.permissions).flatMap(([group, entry]) =>
+        Object.keys(entry?.keys || {}).map((key) => `${group}.${key}`)
+      );
+      if (discovered.length > 0) {
+        setAvailablePerms(Array.from(new Set([...discovered, ...ALL_SUBUSER_PERMISSIONS])));
+      }
+    } catch {
+      // Fall back to default permissions list cleanly
+    }
+  }
 
   async function handleInvite(e: React.FormEvent) {
     e.preventDefault();
@@ -2570,6 +2761,7 @@ export function InteractiveSubusersTab({
                             } else {
                               setEditingUuid(u.uuid);
                               setEditPerms(u.permissions);
+                              void discoverPanelPermissions();
                             }
                           }}
                         >
@@ -2624,7 +2816,7 @@ export function InteractiveSubusersTab({
                       </div>
 
                       <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-                        {ALL_SUBUSER_PERMISSIONS.map((perm) => {
+                        {availablePerms.map((perm) => {
                           const checked = editPerms.includes(perm);
                           return (
                             <label key={perm} className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#1f2436] bg-[#0b0e17] px-2 py-1.5 font-mono text-[11px] text-slate-300 hover:border-[#2e3650]">

@@ -37,6 +37,13 @@ export function validatePanelUrl(raw: string): string {
   return url.origin;
 }
 
+export function validateRemoteHttpsUrl(raw: string): string {
+  const url = new URL(raw.trim());
+  if (url.protocol !== "https:") throw Error("Only HTTPS URLs are supported");
+  validateHost(url);
+  return url.href;
+}
+
 // Resolve at socket creation. TLS still authenticates the original hostname,
 // and the connector can only dial addresses from this checked DNS answer.
 export const publicLookup: LookupFunction = (host, options, callback) => {

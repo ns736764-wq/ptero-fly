@@ -2,12 +2,14 @@ import { NextResponse } from "next/server";
 import {
   access,
   accessCookieName,
+  clientAccountApiRequest,
   clientApi,
   clientApiRequest,
   clientApiText,
   readLatestConsoleLogs,
   sealAccessCookie,
   timedClientGet,
+  validateRemoteHttpsUrl,
 } from "@/lib/hosting";
 import { rolePermissions, type Permission } from "@/lib/permissions";
 
@@ -51,9 +53,13 @@ const viewPermissions: Record<string, Permission> = {
   plugins: "files.view",
   backups: "backups.view",
   backupDownload: "backups.view",
+  backupDetails: "backups.view",
   databases: "users.manage",
   subusers: "users.manage",
+  permissions: "users.manage",
   startup: "users.manage",
+  account: "users.manage",
+  twoFactorSetup: "users.manage",
 };
 
 function safePath(raw: unknown): string {
@@ -172,7 +178,7 @@ export async function GET(
         permissions.includes("backups.view") ? fetchAllBackups(server) : null,
         permissions.includes("users.manage") ? clientApi(server, "/startup") : null,
         clientApi(server, "/schedules"),
-        clientApi(server, "/activity"),
+        clientApi(server, "/activity?include=actor&per_page=50"),
         permissions.includes("users.manage") ? clientApi(server, "/users") : null,
         permissions.includes("users.manage") ? clientApi(server, "/databases?include=password") : null,
       ]);
@@ -287,13 +293,49 @@ export async function GET(
     }
 
     if (view === "activity") {
-      const data = await clientApi(server, "/activity");
-      return NextResponse.json({ items: data?.data || null });
+      const pageRaw = Number(url.searchParams.get("page") || "1");
+      const page = Number.isInteger(pageRaw) && pageRaw >= 1 && pageRaw <= 50 ? pageRaw : 1;
+      const data = await clientApi(server, `/activity?include=actor&per_page=50&page=${page}`);
+      return NextResponse.json({ items: data?.data || null, pagination: data?.meta?.pagination || null });
     }
 
     if (view === "subusers") {
       const data = await clientApi(server, "/users");
       return NextResponse.json({ subusers: data?.data || null });
+    }
+
+    if (view === "permissions") {
+      const data = await clientAccountApiRequest(server, "GET", "/permissions");
+      return NextResponse.json({ permissions: data?.attributes?.permissions || null });
+    }
+
+    if (view === "backupDetails") {
+      const uuid = String(url.searchParams.get("uuid") || "").trim();
+      if (!/^[a-zA-Z0-9-]+$/.test(uuid)) {
+        return NextResponse.json({ error: "Invalid backup ID" }, { status: 400 });
+      }
+      const data = await clientApi(server, `/backups/${uuid}`);
+      return NextResponse.json({ backup: data || null });
+    }
+
+    if (view === "account") {
+      const [profileRes, sshRes, apiRes, activityRes] = await Promise.allSettled([
+        clientAccountApiRequest(server, "GET", "/account"),
+        clientAccountApiRequest(server, "GET", "/account/ssh-keys"),
+        clientAccountApiRequest(server, "GET", "/account/api-keys"),
+        clientAccountApiRequest(server, "GET", "/account/activity?per_page=30"),
+      ]);
+      return NextResponse.json({
+        account: profileRes.status === "fulfilled" ? profileRes.value?.attributes || null : null,
+        sshKeys: sshRes.status === "fulfilled" ? sshRes.value?.data || [] : null,
+        apiKeys: apiRes.status === "fulfilled" ? apiRes.value?.data || [] : null,
+        accountActivity: activityRes.status === "fulfilled" ? activityRes.value?.data || [] : null,
+      });
+    }
+
+    if (view === "twoFactorSetup") {
+      const data = await clientAccountApiRequest(server, "GET", "/account/two-factor");
+      return NextResponse.json({ twoFactor: data?.data || data || null });
     }
 
     if (view === "backupDownload") {
@@ -335,6 +377,8 @@ export async function POST(
       copyFile: "files.edit",
       compressFiles: "files.edit",
       decompressFile: "files.edit",
+      chmodFiles: "files.edit",
+      pullFile: "files.edit",
       installPlugin: "files.edit",
       createBackup: "backups.create",
       deleteBackup: "backups.create",
@@ -361,6 +405,14 @@ export async function POST(
       createDatabase: "users.manage",
       rotateDatabasePassword: "users.manage",
       deleteDatabase: "users.manage",
+      updateEmail: "users.manage",
+      updatePassword: "users.manage",
+      enableTwoFactor: "users.manage",
+      disableTwoFactor: "users.manage",
+      createApiKey: "users.manage",
+      deleteApiKey: "users.manage",
+      addSshKey: "users.manage",
+      deleteSshKey: "users.manage",
     };
 
     let required: Permission | undefined = permMap[op];
@@ -454,6 +506,56 @@ export async function POST(
           return NextResponse.json({ error: "Invalid archive name" }, { status: 400 });
         }
         await clientApiRequest(server, "POST", "/files/decompress", { root, file }, "application/json", 25000);
+        return NextResponse.json({ ok: true });
+      }
+      case "chmodFiles": {
+        const root = safePath(body.root || "/");
+        const rawFiles = Array.isArray(body.files) ? body.files : [];
+        const normalized: Array<{ file: string; mode: string }> = [];
+        for (const item of rawFiles) {
+          if (!item || typeof item !== "object") {
+            return NextResponse.json({ error: "Invalid chmod entry" }, { status: 400 });
+          }
+          const rec = item as { file?: unknown; mode?: unknown };
+          const file = typeof rec.file === "string" ? rec.file.trim() : "";
+          const modeRaw = typeof rec.mode === "string" ? rec.mode.trim() : "";
+          if (!validName(file) || !/^[0-7]{3,4}$/.test(modeRaw)) {
+            return NextResponse.json({ error: "Invalid file name or octal mode (e.g. 0755)" }, { status: 400 });
+          }
+          normalized.push({ file, mode: modeRaw.length === 3 ? `0${modeRaw}` : modeRaw });
+        }
+        if (normalized.length === 0) {
+          return NextResponse.json({ error: "Select at least one file" }, { status: 400 });
+        }
+        await clientApiRequest(server, "POST", "/files/chmod", { root, files: normalized });
+        return NextResponse.json({ ok: true });
+      }
+      case "pullFile": {
+        const directory = safePath(body.directory || "/");
+        let fileUrl: string;
+        try {
+          fileUrl = validateRemoteHttpsUrl(String(body.url || ""));
+        } catch {
+          return NextResponse.json({ error: "Invalid or unsupported HTTPS URL" }, { status: 400 });
+        }
+        const rawFilename = typeof body.filename === "string" ? body.filename.trim() : "";
+        if (rawFilename && !validName(rawFilename)) {
+          return NextResponse.json({ error: "Invalid target filename" }, { status: 400 });
+        }
+        await clientApiRequest(
+          server,
+          "POST",
+          "/files/pull",
+          {
+            url: fileUrl,
+            directory,
+            ...(rawFilename ? { filename: rawFilename } : {}),
+            use_header: !rawFilename,
+            foreground: Boolean(body.foreground ?? true),
+          },
+          "application/json",
+          25000
+        );
         return NextResponse.json({ ok: true });
       }
       case "installPlugin": {
@@ -717,6 +819,94 @@ export async function POST(
           return NextResponse.json({ error: "Invalid database ID" }, { status: 400 });
         }
         await clientApiRequest(server, "DELETE", `/databases/${databaseId}`);
+        return NextResponse.json({ ok: true });
+      }
+      case "updateEmail": {
+        const email = String(body.email || "").trim();
+        const password = String(body.password || "");
+        if (!email || !email.includes("@") || !password) {
+          return NextResponse.json({ error: "Valid email and current password are required" }, { status: 400 });
+        }
+        await clientAccountApiRequest(server, "PUT", "/account/email", { email, password });
+        return NextResponse.json({ ok: true });
+      }
+      case "updatePassword": {
+        const currentPassword = String(body.current_password || "");
+        const password = String(body.password || "");
+        const confirmation = String(body.password_confirmation || "");
+        if (!currentPassword || password.length < 8 || password !== confirmation) {
+          return NextResponse.json(
+            { error: "Current password required and new passwords must match (min 8 chars)" },
+            { status: 400 }
+          );
+        }
+        await clientAccountApiRequest(server, "PUT", "/account/password", {
+          current_password: currentPassword,
+          password,
+          password_confirmation: confirmation,
+        });
+        return NextResponse.json({ ok: true });
+      }
+      case "enableTwoFactor": {
+        const code = String(body.code || "").trim();
+        const password = String(body.password || "");
+        if (!/^\d{6}$/.test(code)) {
+          return NextResponse.json({ error: "Enter the 6-digit authenticator code" }, { status: 400 });
+        }
+        const data = await clientAccountApiRequest(server, "POST", "/account/two-factor", {
+          code,
+          ...(password ? { password } : {}),
+        });
+        return NextResponse.json({ ok: true, recovery: data });
+      }
+      case "disableTwoFactor": {
+        const password = String(body.password || "");
+        if (!password) {
+          return NextResponse.json({ error: "Current password is required to disable 2FA" }, { status: 400 });
+        }
+        await clientAccountApiRequest(server, "POST", "/account/two-factor/disable", { password });
+        return NextResponse.json({ ok: true });
+      }
+      case "createApiKey": {
+        const description = String(body.description || "").trim().slice(0, 120);
+        if (!description) {
+          return NextResponse.json({ error: "API key description is required" }, { status: 400 });
+        }
+        const allowedIps = Array.isArray(body.allowed_ips)
+          ? body.allowed_ips.map((ip) => String(ip).trim()).filter(Boolean).slice(0, 32)
+          : [];
+        const data = await clientAccountApiRequest(server, "POST", "/account/api-keys", {
+          description,
+          allowed_ips: allowedIps,
+        });
+        return NextResponse.json({ ok: true, apiKey: data });
+      }
+      case "deleteApiKey": {
+        const identifier = String(body.identifier || "").trim();
+        if (!/^[a-zA-Z0-9_-]{4,64}$/.test(identifier)) {
+          return NextResponse.json({ error: "Invalid API key identifier" }, { status: 400 });
+        }
+        await clientAccountApiRequest(server, "DELETE", `/account/api-keys/${identifier}`);
+        return NextResponse.json({ ok: true });
+      }
+      case "addSshKey": {
+        const name = String(body.name || "").trim().slice(0, 80);
+        const publicKey = String(body.public_key || "").trim();
+        if (!name || !/^(ssh-(ed25519|rsa|dss)|ecdsa-sha2-nistp\d+)\s+[A-Za-z0-9+/=]+/.test(publicKey)) {
+          return NextResponse.json({ error: "Valid SSH key name and public key required" }, { status: 400 });
+        }
+        const data = await clientAccountApiRequest(server, "POST", "/account/ssh-keys", {
+          name,
+          public_key: publicKey,
+        });
+        return NextResponse.json({ ok: true, sshKey: data });
+      }
+      case "deleteSshKey": {
+        const fingerprint = String(body.fingerprint || "").trim();
+        if (!/^[A-Za-z0-9:+/=_-]{6,128}$/.test(fingerprint)) {
+          return NextResponse.json({ error: "Invalid SSH key fingerprint" }, { status: 400 });
+        }
+        await clientAccountApiRequest(server, "POST", "/account/ssh-keys/remove", { fingerprint });
         return NextResponse.json({ ok: true });
       }
       default:

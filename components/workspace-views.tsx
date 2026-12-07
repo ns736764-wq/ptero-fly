@@ -150,7 +150,49 @@ export type ActivityItem = {
     ip?: string;
     timestamp: string;
     properties?: Record<string, unknown>;
+    relationships?: {
+      actor?: {
+        attributes?: {
+          username?: string;
+          email?: string;
+        };
+      };
+    };
   };
+};
+
+export type PteroAccountInfo = {
+  id?: number;
+  admin?: boolean;
+  username: string;
+  email: string;
+  first_name?: string;
+  last_name?: string;
+  language?: string;
+};
+
+export type PteroSshKey = {
+  attributes: {
+    name: string;
+    fingerprint: string;
+    public_key: string;
+    created_at?: string;
+  };
+};
+
+export type PteroApiKey = {
+  attributes: {
+    identifier: string;
+    description: string;
+    allowed_ips?: string[];
+    last_used_at?: string | null;
+    created_at?: string;
+  };
+};
+
+export type PteroPermissionGroup = {
+  description?: string;
+  keys: Record<string, string>;
 };
 
 export type SubuserItem = {

@@ -46,6 +46,7 @@ const validTabs = new Set<NavTabId>([
   "network",
   "startup",
   "settings",
+  "account",
   "activity",
   "add",
 ]);

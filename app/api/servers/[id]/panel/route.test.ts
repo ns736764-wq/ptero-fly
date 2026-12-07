@@ -3,6 +3,7 @@ import { GET, POST } from "./route";
 
 const hosting = vi.hoisted(() => ({
   access: vi.fn(), clientApi: vi.fn(), clientApiText: vi.fn(), clientApiRequest: vi.fn(),
+  clientAccountApiRequest: vi.fn(), validateRemoteHttpsUrl: vi.fn((u: string) => u),
   timedClientGet: vi.fn(), readLatestConsoleLogs: vi.fn(), sealAccessCookie: vi.fn(),
   accessCookieName: vi.fn(),
 }));
@@ -19,8 +20,9 @@ it.each([
   ["overview", "server.view"], ["bootstrap", "server.view"], ["schedules", "server.view"],
   ["activity", "server.view"], ["network", "server.view"], ["logs", "console.view"],
   ["files", "files.view"], ["fileContent", "files.view"], ["plugins", "files.view"],
-  ["backups", "backups.view"], ["backupDownload", "backups.view"],
-  ["startup", "users.manage"], ["subusers", "users.manage"],
+  ["backups", "backups.view"], ["backupDownload", "backups.view"], ["backupDetails", "backups.view"],
+  ["startup", "users.manage"], ["subusers", "users.manage"], ["permissions", "users.manage"],
+  ["account", "users.manage"], ["twoFactorSetup", "users.manage"],
 ])("authorizes %s before retrieving provider data", async (view, permission) => {
   hosting.access.mockRejectedValue(new Error("Access denied"));
   expect((await GET(new Request(url + "?view=" + view), context)).status).toBe(403);
@@ -97,5 +99,75 @@ it("passes ignored files and lock flag when creating a backup", async () => {
     name: "Nightly",
     ignored: "cache/",
     is_locked: true,
+  });
+});
+
+it("validates chmodFiles octal modes and forwards valid payload", async () => {
+  hosting.access.mockResolvedValue({ server: { token: "test" }, role: "operator", userId: "customer" });
+
+  const bad = await POST(
+    new Request(url, {
+      method: "POST",
+      body: JSON.stringify({ op: "chmodFiles", root: "/", files: [{ file: "start.sh", mode: "999" }] }),
+    }),
+    context
+  );
+  expect(bad.status).toBe(400);
+  expect(hosting.clientApiRequest).not.toHaveBeenCalled();
+
+  const good = await POST(
+    new Request(url, {
+      method: "POST",
+      body: JSON.stringify({ op: "chmodFiles", root: "/", files: [{ file: "start.sh", mode: "755" }] }),
+    }),
+    context
+  );
+  expect(good.status).toBe(200);
+  expect(hosting.clientApiRequest).toHaveBeenCalledWith(expect.anything(), "POST", "/files/chmod", {
+    root: "/",
+    files: [{ file: "start.sh", mode: "0755" }],
+  });
+});
+
+it("validates pullFile URLs and supports SSH key add/remove under account ops", async () => {
+  hosting.access.mockResolvedValue({ server: { token: "test" }, role: "owner", userId: "customer" });
+  hosting.validateRemoteHttpsUrl.mockImplementationOnce(() => {
+    throw new Error("Blocked");
+  });
+
+  const blocked = await POST(
+    new Request(url, {
+      method: "POST",
+      body: JSON.stringify({ op: "pullFile", directory: "/", url: "http://127.0.0.1/bad.zip" }),
+    }),
+    context
+  );
+  expect(blocked.status).toBe(400);
+
+  await POST(
+    new Request(url, {
+      method: "POST",
+      body: JSON.stringify({
+        op: "addSshKey",
+        name: "Laptop",
+        public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMockKeyDataHere",
+      }),
+    }),
+    context
+  );
+  expect(hosting.clientAccountApiRequest).toHaveBeenCalledWith(expect.anything(), "POST", "/account/ssh-keys", {
+    name: "Laptop",
+    public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMockKeyDataHere",
+  });
+
+  await POST(
+    new Request(url, {
+      method: "POST",
+      body: JSON.stringify({ op: "deleteSshKey", fingerprint: "AbCdEf123456" }),
+    }),
+    context
+  );
+  expect(hosting.clientAccountApiRequest).toHaveBeenCalledWith(expect.anything(), "POST", "/account/ssh-keys/remove", {
+    fingerprint: "AbCdEf123456",
   });
 });

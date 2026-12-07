@@ -9,6 +9,7 @@ import {
   Folder,
   Gamepad2,
   Home,
+  KeyRound,
   LogOut,
   Network,
   Package,
@@ -36,6 +37,7 @@ export type NavTabId =
   | "network"
   | "startup"
   | "settings"
+  | "account"
   | "activity"
   | "add";
 
@@ -58,6 +60,7 @@ const iconMap: Record<NavTabId, ReactNode> = {
   network: <Network className="h-4 w-4" aria-hidden="true" />,
   startup: <Sliders className="h-4 w-4" aria-hidden="true" />,
   settings: <Settings className="h-4 w-4" aria-hidden="true" />,
+  account: <KeyRound className="h-4 w-4" aria-hidden="true" />,
   activity: <Activity className="h-4 w-4" aria-hidden="true" />,
   add: <PlusCircle className="h-4 w-4" aria-hidden="true" />,
 };
