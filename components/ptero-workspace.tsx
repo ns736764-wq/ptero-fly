@@ -148,6 +148,7 @@ export function PteroWorkspace({
 
   const [serverName, setServerName] = useState(activeServer.name);
   const [activeTab, setActiveTab] = useState<NavTabId>(initialTab);
+  const [sidebarSession, setSidebarSession] = useState(0);
 
   const [meta, setMeta] = useState<ServerMeta | null>(null);
   const [usage, setUsage] = useState<ServerUsage | null>(null);
@@ -204,7 +205,6 @@ export function PteroWorkspace({
     ...(activeServer.hasToken && canManage ? (["users"] as NavTabId[]) : []),
     "settings",
     ...(activeServer.hasToken ? (["activity"] as NavTabId[]) : []),
-    "add",
   ];
 
   const fetchTabView = useCallback(
@@ -229,6 +229,9 @@ export function PteroWorkspace({
 
   const switchTab = useCallback(
     (next: NavTabId) => {
+      if ((activeTab === "home" || activeTab === "add") && next !== "home" && next !== "add") {
+        setSidebarSession((s) => s + 1);
+      }
       setActiveTab(next);
       if (typeof window !== "undefined") {
         window.history.replaceState(null, "", `/?server=${encodeURIComponent(activeServer.id)}&tab=${next}`);
@@ -295,6 +298,7 @@ export function PteroWorkspace({
     [
       activeServer.hasToken,
       activeServer.id,
+      activeTab,
       activity,
       allocations,
       backups,
@@ -707,12 +711,20 @@ export function PteroWorkspace({
       : null;
 
   const displayedMode = !autoLive ? "paused" : streamMode;
+  const sidebarOpen = activeTab !== "home" && activeTab !== "add";
 
   return (
     <div className="flex min-h-screen flex-col lg:flex-row">
-      {/* Desktop Sidebar */}
-      <aside className="hidden w-60 shrink-0 flex-col border-r border-[#1f2436] bg-[#06070b]/95 backdrop-blur-md lg:flex">
-        <div className="flex h-14 items-center gap-2.5 border-b border-[#1f2436] px-4">
+      {/* Desktop Sidebar (slides open when a server is selected) */}
+      <aside
+        aria-hidden={!sidebarOpen}
+        className={`hidden shrink-0 flex-col bg-[#06070b]/95 backdrop-blur-md transition-all duration-300 ease-out lg:flex ${
+          sidebarOpen
+            ? "w-60 translate-x-0 border-r border-[#1f2436] opacity-100"
+            : "pointer-events-none w-0 -translate-x-6 overflow-hidden border-r-0 opacity-0"
+        }`}
+      >
+        <div className="flex h-14 w-60 items-center gap-2.5 border-b border-[#1f2436] px-4">
           <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-orange-500/40 bg-orange-500/15 text-orange-300">
             <Gamepad2 className="h-4 w-4" aria-hidden="true" />
           </span>
@@ -724,43 +736,45 @@ export function PteroWorkspace({
           </div>
         </div>
 
-        <nav aria-label="Sidebar navigation" className="flex-1 space-y-1 overflow-y-auto px-3 py-4 scrollbar">
-          {allowedTabs.map((tabId) => {
-            const active = activeTab === tabId;
-            return (
-              <button
-                key={tabId}
-                type="button"
-                onClick={() => switchTab(tabId)}
-                aria-current={active ? "page" : undefined}
-                className={`group relative flex h-10 w-full cursor-pointer items-center gap-3 rounded-xl border px-3.5 text-left text-sm font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 ${
-                  active
-                    ? "border-orange-400/50 bg-gradient-to-r from-orange-700/85 to-orange-600/65 text-white shadow-md shadow-orange-950/50"
-                    : "border-transparent text-slate-300 hover:-translate-y-0.5 hover:border-orange-500/35 hover:bg-[#121624]/95 hover:text-white hover:shadow-lg hover:shadow-black/50"
-                }`}
-              >
-                <span
-                  aria-hidden="true"
-                  className={`pointer-events-none absolute bottom-2 left-0 top-2 w-[3px] rounded-full bg-orange-400 shadow-[0_0_10px_rgba(234,122,52,0.75)] transition-all duration-150 ${
-                    active ? "scale-y-100 opacity-100" : "scale-y-50 opacity-0 group-hover:scale-y-100 group-hover:opacity-100"
+        <nav aria-label="Sidebar navigation" className="w-60 flex-1 space-y-1 overflow-y-auto px-3 py-4 scrollbar">
+          {sidebarOpen &&
+            allowedTabs.map((tabId, idx) => {
+              const active = activeTab === tabId;
+              return (
+                <button
+                  key={`${sidebarSession}-${tabId}`}
+                  type="button"
+                  onClick={() => switchTab(tabId)}
+                  aria-current={active ? "page" : undefined}
+                  style={{ animationDelay: `${idx * 35}ms` }}
+                  className={`ptero-sidebar-item-enter group relative flex h-10 w-full cursor-pointer items-center gap-3 rounded-xl border px-3.5 text-left text-sm font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 ${
+                    active
+                      ? "border-orange-400/50 bg-gradient-to-r from-orange-700/85 to-orange-600/65 text-white shadow-md shadow-orange-950/50"
+                      : "border-transparent text-slate-300 hover:-translate-y-0.5 hover:border-orange-500/35 hover:bg-[#121624]/95 hover:text-white hover:shadow-lg hover:shadow-black/50"
                   }`}
-                />
-                <span
-                  aria-hidden="true"
-                  className={`pointer-events-none absolute bottom-2 right-0 top-2 w-[3px] rounded-full bg-orange-400 shadow-[0_0_10px_rgba(234,122,52,0.75)] transition-all duration-150 ${
-                    active ? "scale-y-100 opacity-100" : "scale-y-50 opacity-0 group-hover:scale-y-100 group-hover:opacity-100"
-                  }`}
-                />
-                <span className={active ? "text-white" : "text-slate-400 transition-colors group-hover:text-orange-300"}>
-                  {navIconMap[tabId]}
-                </span>
-                <span>{navLabels[tabId]}</span>
-              </button>
-            );
-          })}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute bottom-2 left-0 top-2 w-[3px] rounded-full bg-orange-400 shadow-[0_0_10px_rgba(234,122,52,0.75)] transition-all duration-150 ${
+                      active ? "scale-y-100 opacity-100" : "scale-y-50 opacity-0 group-hover:scale-y-100 group-hover:opacity-100"
+                    }`}
+                  />
+                  <span
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute bottom-2 right-0 top-2 w-[3px] rounded-full bg-orange-400 shadow-[0_0_10px_rgba(234,122,52,0.75)] transition-all duration-150 ${
+                      active ? "scale-y-100 opacity-100" : "scale-y-50 opacity-0 group-hover:scale-y-100 group-hover:opacity-100"
+                    }`}
+                  />
+                  <span className={active ? "text-white" : "text-slate-400 transition-colors group-hover:text-orange-300"}>
+                    {navIconMap[tabId]}
+                  </span>
+                  <span>{navLabels[tabId]}</span>
+                </button>
+              );
+            })}
         </nav>
 
-        <div className="border-t border-[#1f2436] p-3">
+        <div className="w-60 border-t border-[#1f2436] p-3">
           {userEmail && (
             <p className="mb-2 truncate px-1 text-xs text-slate-400" title={userEmail}>
               {userEmail}
@@ -779,31 +793,41 @@ export function PteroWorkspace({
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-[#1f2436] bg-[#07080d]/85 px-4 backdrop-blur-md sm:px-6">
           <div className="flex min-w-0 items-center gap-2.5">
-            <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-orange-500/40 bg-orange-500/15 text-orange-300 lg:hidden">
+            <span
+              className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border border-orange-500/40 bg-orange-500/15 text-orange-300 ${
+                sidebarOpen ? "lg:hidden" : ""
+              }`}
+            >
               <Gamepad2 className="h-4 w-4" aria-hidden="true" />
             </span>
-            <span className="truncate text-sm font-semibold text-white">{serverName}</span>
-            <Badge tone={activeServer.role === "owner" ? "purple" : activeServer.role === "operator" ? "amber" : "neutral"}>
-              {activeServer.role.toUpperCase()}
-            </Badge>
-            {activeServer.hasToken && (
-              <Badge tone={displayedMode === "websocket" ? "green" : displayedMode === "poll" ? "teal" : "neutral"} className="hidden sm:inline-flex">
-                <Wifi className="h-3 w-3" aria-hidden="true" />
-                <span>
-                  {displayedMode === "websocket"
-                    ? "Stream · Live"
-                    : displayedMode === "poll"
-                    ? "Live · 1.2s"
-                    : displayedMode === "paused"
-                    ? "Paused"
-                    : "Connecting…"}
-                </span>
-              </Badge>
+            {sidebarOpen ? (
+              <>
+                <span className="truncate text-sm font-semibold text-white">{serverName}</span>
+                <Badge tone={activeServer.role === "owner" ? "purple" : activeServer.role === "operator" ? "amber" : "neutral"}>
+                  {activeServer.role.toUpperCase()}
+                </Badge>
+                {activeServer.hasToken && (
+                  <Badge tone={displayedMode === "websocket" ? "green" : displayedMode === "poll" ? "teal" : "neutral"} className="hidden sm:inline-flex">
+                    <Wifi className="h-3 w-3" aria-hidden="true" />
+                    <span>
+                      {displayedMode === "websocket"
+                        ? "Stream · Live"
+                        : displayedMode === "poll"
+                        ? "Live · 1.2s"
+                        : displayedMode === "paused"
+                        ? "Paused"
+                        : "Connecting…"}
+                    </span>
+                  </Badge>
+                )}
+              </>
+            ) : (
+              <span className="text-sm font-bold tracking-wide text-white">PTERO-FLY</span>
             )}
           </div>
 
           <div className="flex items-center gap-2">
-            {servers.length > 1 && (
+            {sidebarOpen && servers.length > 1 && (
               <div className="hidden items-center gap-1.5 md:flex">
                 {servers.map((srv) => (
                   <Link
@@ -820,36 +844,39 @@ export function PteroWorkspace({
                 ))}
               </div>
             )}
-            <form action={logout} className="lg:hidden">
+            <form action={logout} className={sidebarOpen ? "lg:hidden" : ""}>
               <Button type="submit" variant="default" size="sm" aria-label="Sign out">
                 <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                {!sidebarOpen && <span className="hidden sm:inline">Logout</span>}
               </Button>
             </form>
           </div>
         </header>
 
-        {/* Mobile Nav */}
-        <nav
-          aria-label="Mobile navigation"
-          className="flex items-center gap-1.5 overflow-x-auto border-b border-[#1f2436] bg-[#080a10]/90 px-4 py-2 scrollbar lg:hidden"
-        >
-          {allowedTabs.map((tabId) => {
-            const active = activeTab === tabId;
-            return (
-              <button
-                key={tabId}
-                type="button"
-                onClick={() => switchTab(tabId)}
-                className={`inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors ${
-                  active ? "bg-orange-700 text-white" : "border border-[#23283b] bg-[#111520] text-slate-300"
-                }`}
-              >
-                {navIconMap[tabId]}
-                <span>{navLabels[tabId]}</span>
-              </button>
-            );
-          })}
-        </nav>
+        {/* Mobile Nav (only shown when a server is selected) */}
+        {sidebarOpen && (
+          <nav
+            aria-label="Mobile navigation"
+            className="flex items-center gap-1.5 overflow-x-auto border-b border-[#1f2436] bg-[#080a10]/90 px-4 py-2 scrollbar lg:hidden"
+          >
+            {allowedTabs.map((tabId) => {
+              const active = activeTab === tabId;
+              return (
+                <button
+                  key={tabId}
+                  type="button"
+                  onClick={() => switchTab(tabId)}
+                  className={`inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors ${
+                    active ? "bg-orange-700 text-white" : "border border-[#23283b] bg-[#111520] text-slate-300"
+                  }`}
+                >
+                  {navIconMap[tabId]}
+                  <span>{navLabels[tabId]}</span>
+                </button>
+              );
+            })}
+          </nav>
+        )}
 
         <main className="mx-auto w-full max-w-7xl flex-1 p-4 sm:p-6">
           {toast && (
@@ -873,7 +900,7 @@ export function PteroWorkspace({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h1 className="text-2xl font-bold tracking-tight text-white">Your Minecraft Servers</h1>
-                  <p className="text-sm text-slate-400">Select a server to open live console, files, plugins, and controls.</p>
+                  <p className="text-sm text-slate-400">Select a server to open its console, files, plugins, and controls.</p>
                 </div>
                 <Button type="button" variant="teal" size="sm" className="rounded-full px-4" onClick={() => switchTab("add")}>
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />
@@ -887,20 +914,23 @@ export function PteroWorkspace({
                   return (
                     <div
                       key={srv.id}
+                      role="button"
+                      tabIndex={0}
                       onClick={() => {
                         if (isCurrent) switchTab("terminal");
                         else router.push(`/?server=${encodeURIComponent(srv.id)}&tab=terminal`);
                       }}
-                      className="group relative flex cursor-pointer flex-col justify-between gap-4 overflow-hidden rounded-2xl border border-[#23283b] bg-[#0e111a]/90 p-4 pl-5 shadow-lg shadow-black/25 backdrop-blur-md transition-colors hover:border-orange-500/45 hover:bg-[#131724] md:flex-row md:items-center"
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          if (isCurrent) switchTab("terminal");
+                          else router.push(`/?server=${encodeURIComponent(srv.id)}&tab=terminal`);
+                        }
+                      }}
+                      className="group relative flex cursor-pointer items-center justify-between gap-4 overflow-hidden rounded-2xl border border-[#23283b] bg-[#0e111a]/90 p-4 pl-5 shadow-lg shadow-black/25 backdrop-blur-md transition-all duration-150 hover:-translate-y-0.5 hover:border-orange-500/45 hover:bg-[#131724]"
                     >
                       <span
-                        className={`absolute bottom-0 left-0 top-0 w-1 ${
-                          isCurrent && status.tone === "green"
-                            ? "bg-emerald-500"
-                            : isCurrent && status.tone === "red"
-                            ? "bg-rose-500"
-                            : "bg-orange-500"
-                        }`}
+                        className="absolute bottom-0 left-0 top-0 w-1 bg-orange-500 transition-opacity group-hover:opacity-100"
                         aria-hidden="true"
                       />
                       <div className="flex items-center gap-3.5">
@@ -912,41 +942,17 @@ export function PteroWorkspace({
                             <span className="text-base font-semibold text-white">{isCurrent ? serverName : srv.name}</span>
                             <Badge tone={srv.role === "owner" ? "purple" : "amber"}>{srv.role}</Badge>
                           </div>
-                          <p className="font-mono text-xs text-slate-400">{srv.address || srv.identifier}</p>
+                          <p className="font-mono text-xs text-slate-400">#{srv.identifier}</p>
                         </div>
                       </div>
 
-                      {isCurrent && (
-                        <div className="grid grid-cols-3 gap-5 text-right font-mono text-xs tabular-nums">
-                          <div>
-                            <p className="text-slate-400">CPU</p>
-                            <p className="text-sm font-semibold text-white">{cpuVal}</p>
-                          </div>
-                          <div>
-                            <p className="text-slate-400">Memory</p>
-                            <p className="text-sm font-semibold text-white">{formatGiB(stats?.memory_bytes)}</p>
-                          </div>
-                          <div>
-                            <p className="text-slate-400">Disk</p>
-                            <p className="text-sm font-semibold text-white">{formatGiB(stats?.disk_bytes)}</p>
-                          </div>
-                        </div>
-                      )}
+                      <span className="text-xs font-medium text-slate-400 transition-colors group-hover:text-orange-300">
+                        Open Panel →
+                      </span>
                     </div>
                   );
                 })}
               </div>
-
-              <SystemStatusPanel
-                server={{ ...activeServer, name: serverName, address: resolvedAddress }}
-                hasToken={activeServer.hasToken}
-                meta={meta}
-                usage={usage}
-                apiLatencyMs={latencyMs}
-                startup={startup}
-                allocations={allocations}
-                samples={samples}
-              />
             </div>
           )}
 
@@ -1371,7 +1377,14 @@ export function PteroWorkspace({
             />
           )}
 
-          {activeTab === "add" && <AddServerPanel />}
+          {activeTab === "add" && (
+            <div className="space-y-4">
+              <Button type="button" variant="default" size="sm" onClick={() => switchTab("home")}>
+                ← Back to Servers
+              </Button>
+              <AddServerPanel />
+            </div>
+          )}
             </div>
           )}
         </main>
