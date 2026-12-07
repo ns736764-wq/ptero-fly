@@ -9,40 +9,18 @@ import {
   ShieldAlert,
   Terminal,
 } from "lucide-react";
-import { LiveSystemStatus } from "@/components/live-system-status";
 import { PanelShell, type NavItem, type NavTabId } from "@/components/panel-shell";
-import { TerminalConsole } from "@/components/terminal-console";
-import { type TelemetrySample } from "@/components/telemetry-charts";
+import { type SafeServer } from "@/components/ptero-tabs";
+import { PteroWorkspace } from "@/components/ptero-workspace";
 import { Badge, Button } from "@/components/ui";
 import {
-  ActivityTab,
   AddServerPanel,
-  BackupsTab,
-  FilesTab,
-  formatFileSize,
-  formatGiB,
-  formatLimitGiB,
-  formatUptime,
-  HomeServersView,
-  NetworkTab,
-  PluginsTab,
-  SchedulesTab,
-  SettingsTab,
-  StartupTab,
-  stateBadge,
   SystemStatusPanel,
-  UsersTab,
-  type ActivityItem,
-  type AllocationItem,
-  type ProviderItem,
-  type ScheduleItem,
   type ServerMeta,
-  type ServerSummaryRow,
   type ServerUsage,
-  type StartupData,
 } from "@/components/workspace-views";
-import { clientApi, loadWorkspace, readLatestConsoleLogs, timedClientGet, type Server } from "@/lib/hosting";
-import { rolePermissions, type Role } from "@/lib/permissions";
+import { loadWorkspace, timedClientGet, type Server } from "@/lib/hosting";
+import { type Role } from "@/lib/permissions";
 import { login } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -55,6 +33,29 @@ const notices: Record<string, { text: string; tone: "green" | "red" }> = {
   connect_failed: { text: "Could not connect panel. Check the HTTPS Panel URL and Client API Key (ptlc_...).", tone: "red" },
   disconnected: { text: "Server disconnected from your workspace.", tone: "green" },
 };
+
+const validTabs = new Set<NavTabId>([
+  "home",
+  "terminal",
+  "status",
+  "files",
+  "plugins",
+  "schedules",
+  "users",
+  "backups",
+  "network",
+  "startup",
+  "settings",
+  "activity",
+  "add",
+]);
+
+function withFastTimeout<T>(promise: Promise<T>, fallback: T, ms = 1400): Promise<T> {
+  return Promise.race([
+    promise,
+    new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms)),
+  ]);
+}
 
 export default async function Home({
   searchParams,
@@ -144,10 +145,8 @@ export default async function Home({
       available={available}
       servers={servers}
       selected={selected}
-      userId={user.id}
       userEmail={user.email}
       rawTab={query.tab}
-      directory={query.dir || "/"}
       notice={notice}
     />
   );
@@ -189,18 +188,18 @@ function EntryView({ configured, unavailable }: { configured: boolean; unavailab
   const highlights = [
     {
       icon: <Terminal className="h-4 w-4 text-teal-400" aria-hidden="true" />,
-      title: "Pterodactyl Console & Power",
-      desc: "Command dispatch, start/restart/stop pills, and real-time resource meters.",
+      title: "Live WebSocket Console & Power",
+      desc: "Instant terminal streaming, command dispatch, and power controls.",
     },
     {
       icon: <Activity className="h-4 w-4 text-violet-400" aria-hidden="true" />,
-      title: "System Status & Live Graphs",
-      desc: "Full hardware specs, CPU, memory, disk, network allocations, and API health.",
+      title: "System Space & Live Graphs",
+      desc: "Real-time CPU, memory, disk, network allocations, and hardware specs.",
     },
     {
       icon: <Package className="h-4 w-4 text-emerald-400" aria-hidden="true" />,
-      title: "Files, Plugins, Backups & SFTP",
-      desc: "Browse directories, inspect plugin JARs, create backups, and manage access.",
+      title: "In-App Files, Plugins & Backups",
+      desc: "Edit configs, inspect plugin JARs, create/download backups, and edit startup vars.",
     },
   ];
 
@@ -216,7 +215,7 @@ function EntryView({ configured, unavailable }: { configured: boolean; unavailab
             Your Minecraft servers, scoped &amp; ready.
           </h1>
           <p className="mt-3 text-sm leading-relaxed text-slate-300">
-            Sign in to connect your Pterodactyl server, inspect live hardware specs, send console commands, and manage plugins and backups.
+            Sign in to connect your Pterodactyl panel, inspect live hardware specs, edit files, send console commands, and manage backups.
           </p>
         </div>
 
@@ -250,7 +249,7 @@ function EntryView({ configured, unavailable }: { configured: boolean; unavailab
           <div>
             <h2 className="text-xl font-semibold text-white">Sign in to workspace</h2>
             <p className="mt-1 text-xs text-slate-400">
-              Pterodactyl Client API tokens remain encrypted on the server and are never exposed to the browser.
+              Pterodactyl Client API keys remain encrypted on the server and are never exposed to the browser.
             </p>
 
             <form action={login} className="mt-6 space-y-4">
@@ -303,303 +302,70 @@ async function AuthenticatedWorkspace({
   available,
   servers,
   selected,
-  userId,
   userEmail,
   rawTab,
-  directory,
   notice,
 }: {
   available: { server_id: string; role: Role }[];
   servers: Record<string, Server>;
   selected: { server_id: string; role: Role };
-  userId: string;
   userEmail?: string;
   rawTab?: string;
-  directory: string;
   notice: { text: string; tone: "green" | "red" } | null;
 }) {
-  const id = selected.server_id;
-  const role = selected.role;
-  const server = servers[id];
-  const perms = rolePermissions[role];
+  const server = servers[selected.server_id];
   const hasToken = Boolean(server.token);
-  const providerUrl = new URL("/server/" + server.identifier, server.panel).href;
-
-  const allowedTabs: NavTabId[] = [
-    "home",
-    "terminal",
-    "status",
-    ...(hasToken ? (["files", "plugins", "schedules", "backups", "network", "startup"] as NavTabId[]) : []),
-    ...(role === "owner" ? (["users"] as NavTabId[]) : []),
-    "settings",
-    ...(hasToken ? (["activity"] as NavTabId[]) : []),
-    "add",
-  ];
-
-  const normalizedTab: NavTabId =
+  const initialTab: NavTabId =
     rawTab === "overview"
       ? "terminal"
-      : allowedTabs.includes(rawTab as NavTabId)
+      : rawTab && validTabs.has(rawTab as NavTabId)
       ? (rawTab as NavTabId)
       : "terminal";
 
-  const url = (page: string, folder?: string) => ({
-    query: { server: id, tab: page, ...(folder ? { dir: folder } : {}) },
+  // Sanitize server objects so secret API keys never serialize to the browser
+  const safeServers: SafeServer[] = available.map((row) => {
+    const s = servers[row.server_id];
+    return {
+      id: row.server_id,
+      name: s.name,
+      panel: s.panel,
+      identifier: s.identifier,
+      hasToken: Boolean(s.token),
+      address: s.address,
+      plan: s.plan,
+      renewal: s.renewal,
+      version: s.version,
+      sftp: s.sftp,
+      source: s.source,
+      role: row.role,
+    };
   });
 
-  const navLabels: Record<NavTabId, string> = {
-    home: "Home",
-    terminal: "Terminal",
-    status: "System Status",
-    files: "Files",
-    plugins: "Plugins",
-    schedules: "Schedules",
-    users: "Users",
-    backups: "Backups",
-    network: "Network",
-    startup: "Startup",
-    settings: "Settings",
-    activity: "Activity",
-    add: "Add Server",
-  };
-
-  const navItems: NavItem[] = allowedTabs.map((tabId) => ({
-    id: tabId,
-    label: navLabels[tabId],
-    href: url(tabId),
-  }));
-
-  const dir = directory.startsWith("/") && !directory.split("/").includes("..") ? directory : "/";
-  const read = (path: string) => clientApi(server, path).catch(() => null);
-
-  const [metaTimed, usageTimed, listing, schedulesRes, allocationsRes, startupRes, activityRes, consoleLogs] = (await Promise.all([
-    hasToken ? timedClientGet(server, "") : Promise.resolve({ data: null, latencyMs: null }),
-    hasToken ? timedClientGet(server, "/resources") : Promise.resolve({ data: null, latencyMs: null }),
-    normalizedTab === "backups"
-      ? read("/backups")
-      : normalizedTab === "files" || normalizedTab === "plugins"
-      ? read("/files/list?directory=" + encodeURIComponent(normalizedTab === "plugins" ? "/plugins" : dir))
-      : null,
-    normalizedTab === "schedules" ? read("/schedules") : null,
-    normalizedTab === "network" || normalizedTab === "status" ? read("/network/allocations") : null,
-    normalizedTab === "startup" || normalizedTab === "status" ? read("/startup") : null,
-    normalizedTab === "activity" ? read("/activity") : null,
-    normalizedTab === "terminal" && hasToken ? readLatestConsoleLogs(server, 120) : Promise.resolve(null),
-  ])) as [
-    { data: ServerMeta | null; latencyMs: number | null },
-    { data: ServerUsage | null; latencyMs: number | null },
-    { data?: ProviderItem[] } | null,
-    { data?: ScheduleItem[] } | null,
-    { data?: AllocationItem[] } | null,
-    StartupData | null,
-    { data?: ActivityItem[] } | null,
-    string[] | null,
-  ];
-  const meta = metaTimed.data;
-  const usage = usageTimed.data;
-  const apiLatencyMs = usageTimed.latencyMs ?? metaTimed.latencyMs;
-
-  let homeRows: ServerSummaryRow[] = [];
-  if (normalizedTab === "home") {
-    homeRows = await Promise.all(
-      available.map(async (row) => {
-        const srv = servers[row.server_id];
-        const [m, u] = srv.token
-          ? ((await Promise.all([
-              clientApi(srv, "").catch(() => null),
-              clientApi(srv, "/resources").catch(() => null),
-            ])) as [ServerMeta | null, ServerUsage | null])
-          : [null, null];
-        const st = u?.attributes?.resources;
-        const lim = m?.attributes?.limits;
-        return {
-          id: row.server_id,
-          role: row.role,
-          server: srv,
-          state: u?.attributes?.current_state,
-          cpuText: typeof st?.cpu_absolute === "number" ? `${st.cpu_absolute.toFixed(2)}%` : "Unavailable",
-          cpuLimitText: typeof lim?.cpu === "number" ? `${lim.cpu}%` : undefined,
-          memText: formatGiB(st?.memory_bytes),
-          memLimitText: typeof lim?.memory === "number" ? formatLimitGiB(lim.memory) : undefined,
-          diskText: formatGiB(st?.disk_bytes),
-          diskLimitText: typeof lim?.disk === "number" ? formatLimitGiB(lim.disk) : undefined,
-          href: { query: { server: row.server_id, tab: "terminal" } },
-        };
-      })
-    );
-  }
-
-  const limits = meta?.attributes?.limits;
-  const stats = usage?.attributes?.resources;
-  const rawState = usage?.attributes?.current_state;
-  const status = stateBadge(rawState, hasToken);
-  const powerAllowed = (["start", "restart", "stop"] as const).filter((signal) => perms.includes(`power.${signal}`));
-
-  const cpuVal = typeof stats?.cpu_absolute === "number" ? stats.cpu_absolute : 0;
-  const memMiB = typeof stats?.memory_bytes === "number" ? stats.memory_bytes / 1048576 : 0;
-  const rxKiB = typeof stats?.network_rx_bytes === "number" ? stats.network_rx_bytes / 1024 : 0;
-  const txKiB = typeof stats?.network_tx_bytes === "number" ? stats.network_tx_bytes / 1024 : 0;
-
-  const cpuPct =
-    typeof stats?.cpu_absolute === "number"
-      ? limits?.cpu && limits.cpu > 0
-        ? (stats.cpu_absolute / limits.cpu) * 100
-        : stats.cpu_absolute
-      : null;
-  const memPct =
-    typeof stats?.memory_bytes === "number" && limits?.memory && limits.memory > 0
-      ? (stats.memory_bytes / (limits.memory * 1048576)) * 100
-      : null;
-  const diskPct =
-    typeof stats?.disk_bytes === "number" && limits?.disk && limits.disk > 0
-      ? (stats.disk_bytes / (limits.disk * 1048576)) * 100
-      : null;
-
-  const nowTime = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  const liveSamples: TelemetrySample[] = [
-    {
-      time: nowTime,
-      cpu: Number(cpuVal.toFixed(2)),
-      memoryMiB: Number(memMiB.toFixed(1)),
-      rxKiB: Number(rxKiB.toFixed(1)),
-      txKiB: Number(txKiB.toFixed(1)),
-    },
-  ];
-
-  const allocList = allocationsRes?.data || meta?.attributes?.relationships?.allocations?.data;
-  const defaultAlloc = allocList?.find((a) => a.attributes.is_default) || allocList?.[0];
-  const resolvedAddress =
-    server.address ||
-    (defaultAlloc ? `${defaultAlloc.attributes.ip_alias || defaultAlloc.attributes.ip}:${defaultAlloc.attributes.port}` : undefined);
-  const resolvedServer: Server = resolvedAddress && !server.address ? { ...server, address: resolvedAddress } : server;
-
-  const logLines =
-    consoleLogs && consoleLogs.length > 0
-      ? consoleLogs
-      : [
-          `[Ptero-fly]: Connected to ${server.name} (#${server.identifier}).`,
-          hasToken
-            ? `[Ptero-fly]: Telemetry state is "${status.label}"${meta?.attributes?.node ? ` on node ${meta.attributes.node}` : ""}.`
-            : `[Ptero-fly]: Provider-only mode — no Client API token is attached for this server.`,
-          `[Ptero-fly]: Commands typed below execute on your Minecraft server console via Pterodactyl Client API.`,
-          `[Ptero-fly]: Polling /logs/latest.log and live resources every 5s. Open Live WebSocket Stream for raw stdout.`,
-        ];
-
-  const serverSwitcher =
-    available.length > 1 ? (
-      <div className="hidden items-center gap-1.5 md:flex">
-        {available.map((row) => (
-          <Link
-            key={row.server_id}
-            href={{ query: { server: row.server_id, tab: normalizedTab } }}
-            className={`inline-flex h-8 cursor-pointer items-center rounded-lg border px-2.5 text-xs font-medium transition-colors ${
-              row.server_id === id
-                ? "border-teal-500/50 bg-teal-600/20 text-teal-200"
-                : "border-[#272d40] bg-[#131722] text-slate-300 hover:text-white"
-            }`}
-          >
-            {servers[row.server_id].name}
-          </Link>
-        ))}
-      </div>
-    ) : null;
+  // Fast bounded SSR prefetch so page shell renders immediately even if Pterodactyl host is slow
+  const emptyTimed = { data: null, latencyMs: null };
+  const [metaTimed, usageTimed] = hasToken
+    ? await Promise.all([
+        withFastTimeout(timedClientGet(server, ""), emptyTimed, 1400),
+        withFastTimeout(timedClientGet(server, "/resources"), emptyTimed, 1400),
+      ])
+    : [emptyTimed, emptyTimed];
 
   return (
-    <PanelShell
-      serverName={server.name}
-      role={role}
-      userEmail={userEmail}
-      activeTab={normalizedTab}
-      navItems={navItems}
-      providerUrl={providerUrl}
-      topRightExtra={serverSwitcher}
-    >
-      {notice && <NoticeBanner notice={notice} clearHref={{ query: { server: id, tab: normalizedTab } }} />}
-
-      {normalizedTab === "home" && (
-        <div className="space-y-6">
-          <HomeServersView rows={homeRows} addHref={url("add")} />
-          <LiveSystemStatus
-            serverId={id}
-            server={resolvedServer}
-            meta={meta}
-            usage={usage}
-            apiLatencyMs={apiLatencyMs}
-            samples={liveSamples}
-          />
+    <>
+      {notice && (
+        <div className="mx-auto max-w-7xl px-4 pt-4 sm:px-6">
+          <NoticeBanner notice={notice} clearHref={`/?server=${encodeURIComponent(selected.server_id)}&tab=${initialTab}`} />
         </div>
       )}
-
-      {normalizedTab === "terminal" && (
-        <TerminalConsole
-          serverId={id}
-          identifier={server.identifier}
-          serverName={server.name}
-          address={resolvedAddress}
-          stateLabel={status.label}
-          stateTone={status.tone}
-          rawState={rawState}
-          uptimeLabel={hasToken ? formatUptime(stats?.uptime) : "Provider-only"}
-          cpuValue={typeof stats?.cpu_absolute === "number" ? `${stats.cpu_absolute.toFixed(2)}%` : "Unavailable"}
-          cpuLimitNum={limits?.cpu}
-          cpuLimitLabel={typeof limits?.cpu === "number" ? `${limits.cpu}%` : undefined}
-          cpuPercent={cpuPct}
-          memoryValue={formatGiB(stats?.memory_bytes)}
-          memoryLimitMiB={limits?.memory}
-          memoryLimitLabel={typeof limits?.memory === "number" ? formatLimitGiB(limits.memory) : undefined}
-          memoryPercent={memPct}
-          diskValue={formatGiB(stats?.disk_bytes)}
-          diskLimitMiB={limits?.disk}
-          diskLimitLabel={typeof limits?.disk === "number" ? formatLimitGiB(limits.disk) : undefined}
-          diskPercent={diskPct}
-          networkRx={formatFileSize(stats?.network_rx_bytes) || "Unavailable"}
-          networkTx={formatFileSize(stats?.network_tx_bytes) || "Unavailable"}
-          samples={liveSamples}
-          powerAllowed={[...powerAllowed]}
-          canSendCommand={hasToken && perms.includes("console.send")}
-          hasToken={hasToken}
-          providerUrl={providerUrl}
-          logLines={logLines}
-        />
-      )}
-
-      {normalizedTab === "status" && (
-        <LiveSystemStatus
-          serverId={id}
-          server={resolvedServer}
-          meta={meta}
-          usage={usage}
-          apiLatencyMs={apiLatencyMs}
-          startup={startupRes}
-          allocations={allocList}
-          samples={liveSamples}
-        />
-      )}
-
-      {normalizedTab === "files" && <FilesTab dir={dir} items={listing?.data} url={url} providerUrl={providerUrl} />}
-      {normalizedTab === "plugins" && <PluginsTab items={listing?.data} />}
-      {normalizedTab === "schedules" && <SchedulesTab schedules={schedulesRes?.data} providerUrl={providerUrl} />}
-      {normalizedTab === "users" && <UsersTab serverId={id} />}
-      {normalizedTab === "backups" && (
-        <BackupsTab serverId={id} items={listing?.data} canCreate={perms.includes("backups.create")} />
-      )}
-      {normalizedTab === "network" && (
-        <NetworkTab
-          allocations={allocationsRes?.data || meta?.attributes?.relationships?.allocations?.data}
-          address={server.address}
-          providerUrl={providerUrl}
-        />
-      )}
-      {normalizedTab === "startup" && (
-        <StartupTab
-          startup={startupRes}
-          fallbackInvocation={meta?.attributes?.invocation}
-          fallbackVersion={server.version}
-        />
-      )}
-      {normalizedTab === "settings" && <SettingsTab serverId={id} server={server} meta={meta} providerUrl={providerUrl} />}
-      {normalizedTab === "activity" && <ActivityTab items={activityRes?.data} />}
-      {normalizedTab === "add" && <AddServerPanel userId={userId} userEmail={userEmail} />}
-    </PanelShell>
+      <PteroWorkspace
+        servers={safeServers}
+        selectedId={selected.server_id}
+        initialTab={initialTab}
+        userEmail={userEmail}
+        initialMeta={metaTimed.data as ServerMeta | null}
+        initialUsage={usageTimed.data as ServerUsage | null}
+        initialLatencyMs={usageTimed.latencyMs ?? metaTimed.latencyMs}
+      />
+    </>
   );
 }

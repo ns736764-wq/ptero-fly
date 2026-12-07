@@ -29,9 +29,10 @@ import {
   Trash2,
   Users,
 } from "lucide-react";
-import { connectServer, disconnectServer, operate } from "@/app/actions";
+import { disconnectServer, operate } from "@/app/actions";
 import type { Server } from "@/lib/hosting";
 import type { Role } from "@/lib/permissions";
+import { ConnectPanelForm } from "./connect-panel-form";
 import { CopyButton } from "./copy-button";
 import { TelemetryCharts, type TelemetrySample } from "./telemetry-charts";
 import { Badge, Button, Panel, type BadgeTone } from "./ui";
@@ -231,44 +232,7 @@ export function AddServerPanel({
           <Badge tone="teal">Client API</Badge>
         </div>
 
-        <form action={isPreview ? undefined : connectServer} className="mt-5 space-y-4">
-          <label className="block text-xs font-medium text-slate-300">
-            Panel URL <span className="text-rose-400">*</span>
-            <input
-              name="panel"
-              type="url"
-              required
-              disabled={isPreview}
-              placeholder="https://panel.heavycore.in"
-              className="mt-1.5 h-11 w-full rounded-xl border border-[#272d40] bg-[#07090f] px-3.5 font-mono text-sm text-white placeholder:text-slate-500 focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-500/25 disabled:opacity-50"
-            />
-          </label>
-
-          <label className="block text-xs font-medium text-slate-300">
-            Client API Key (<code className="font-mono text-teal-300">ptlc_...</code>) <span className="text-rose-400">*</span>
-            <input
-              name="token"
-              type="password"
-              required
-              disabled={isPreview}
-              placeholder="ptlc_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
-              className="mt-1.5 h-11 w-full rounded-xl border border-[#272d40] bg-[#07090f] px-3.5 font-mono text-sm text-white placeholder:text-slate-500 focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-500/25 disabled:opacity-50"
-            />
-            <span className="mt-1.5 block text-[11px] text-slate-400">
-              Ptero-fly queries <code className="font-mono text-slate-300">GET /api/client</code> to automatically discover your servers, hardware specs, join IP, SFTP endpoint, files, plugins, and backups.
-            </span>
-          </label>
-
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-            <p className="text-xs text-slate-400">
-              Your API key is kept strictly on the server and never exposed to browser JavaScript.
-            </p>
-            <Button type={isPreview ? "button" : "submit"} variant="teal" className="h-10 px-5" disabled={isPreview}>
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              <span>Connect Panel</span>
-            </Button>
-          </div>
-        </form>
+        <ConnectPanelForm isPreview={isPreview} />
       </Panel>
 
       <div className="space-y-4 lg:col-span-4">
@@ -299,6 +263,7 @@ export function AddServerPanel({
 
 export function SystemStatusPanel({
   server,
+  hasToken: hasTokenProp,
   meta,
   usage,
   apiLatencyMs,
@@ -308,6 +273,7 @@ export function SystemStatusPanel({
   isPreview = false,
 }: {
   server?: Server;
+  hasToken?: boolean;
   meta?: ServerMeta | null;
   usage?: ServerUsage | null;
   apiLatencyMs?: number | null;
@@ -320,7 +286,7 @@ export function SystemStatusPanel({
   const features = meta?.attributes?.feature_limits;
   const stats = usage?.attributes?.resources;
   const hasServer = Boolean(server);
-  const hasToken = Boolean(server?.token);
+  const hasToken = hasTokenProp ?? Boolean(server?.token);
   const status = hasServer ? stateBadge(usage?.attributes?.current_state, hasToken) : { label: "Standby", tone: "amber" as BadgeTone };
 
   const sftpIp = meta?.attributes?.sftp_details?.ip;

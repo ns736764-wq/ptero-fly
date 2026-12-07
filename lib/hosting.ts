@@ -180,22 +180,42 @@ export async function access(id: string, required: Permission) {
 }
 
 export async function clientApi(server: Server, path: string, body?: object) {
+  return clientApiRequest(server, body ? "POST" : "GET", path, body);
+}
+
+export async function clientApiRequest(
+  server: Server,
+  method: "GET" | "POST" | "PUT" | "DELETE",
+  path: string,
+  body?: object | string,
+  contentType = "application/json"
+) {
   if (!server.token) throw Error("Provider API unavailable");
   const url = new URL("/api/client/servers/" + server.identifier + path, server.panel);
   const response = await fetch(url, {
-    method: body ? "POST" : "GET",
+    method,
     cache: "no-store",
     redirect: "error",
     signal: AbortSignal.timeout(8000),
     headers: {
       Authorization: "Bearer " + server.token,
       Accept: "Application/vnd.pterodactyl.v1+json, application/json",
-      "Content-Type": "application/json",
+      ...(body !== undefined ? { "Content-Type": contentType } : {}),
     },
-    body: body ? JSON.stringify(body) : undefined,
+    body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body),
   });
-  if (!response.ok) throw Error("Provider request failed");
-  return response.status === 204 ? null : response.json();
+  if (!response.ok) {
+    const errText = await response.text().catch(() => "");
+    throw Error(errText || "Provider request failed");
+  }
+  if (response.status === 204) return null;
+  const text = await response.text();
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
 }
 
 type PteroServerEntry = {
@@ -243,46 +263,48 @@ export async function discoverPterodactylServers(rawPanel: string, rawToken: str
   const entries = Array.isArray(payload?.data) ? payload.data : [];
   if (entries.length === 0) throw Error("No servers found for this API key");
 
-  const discovered: DiscoveredServer[] = [];
-  for (const entry of entries) {
-    const attrs = entry.attributes;
-    const identifier = attrs?.identifier?.trim();
-    if (!identifier || !/^[a-zA-Z0-9-]+$/.test(identifier)) continue;
+  const resolved = await Promise.all(
+    entries.map(async (entry): Promise<DiscoveredServer | null> => {
+      const attrs = entry.attributes;
+      const identifier = attrs?.identifier?.trim();
+      if (!identifier || !/^[a-zA-Z0-9-]+$/.test(identifier)) return null;
 
-    let name = attrs?.name?.trim() || `Minecraft (${identifier})`;
-    let sftp =
-      attrs?.sftp_details?.ip && attrs?.sftp_details?.port
-        ? `${attrs.sftp_details.ip}:${attrs.sftp_details.port}`
-        : null;
-    let allocs = attrs?.relationships?.allocations?.data;
+      let name = attrs?.name?.trim() || `Minecraft (${identifier})`;
+      let sftp =
+        attrs?.sftp_details?.ip && attrs?.sftp_details?.port
+          ? `${attrs.sftp_details.ip}:${attrs.sftp_details.port}`
+          : null;
+      let allocs = attrs?.relationships?.allocations?.data;
 
-    if (!allocs || allocs.length === 0) {
-      const detail = (await clientApi({ name, panel, identifier, token }, "").catch(() => null)) as PteroServerEntry | null;
-      if (detail?.attributes?.name) name = detail.attributes.name.trim();
-      if (!sftp && detail?.attributes?.sftp_details?.ip && detail?.attributes?.sftp_details?.port) {
-        sftp = `${detail.attributes.sftp_details.ip}:${detail.attributes.sftp_details.port}`;
+      if (!allocs || allocs.length === 0) {
+        const detail = (await clientApi({ name, panel, identifier, token }, "").catch(() => null)) as PteroServerEntry | null;
+        if (detail?.attributes?.name) name = detail.attributes.name.trim();
+        if (!sftp && detail?.attributes?.sftp_details?.ip && detail?.attributes?.sftp_details?.port) {
+          sftp = `${detail.attributes.sftp_details.ip}:${detail.attributes.sftp_details.port}`;
+        }
+        allocs = detail?.attributes?.relationships?.allocations?.data;
       }
-      allocs = detail?.attributes?.relationships?.allocations?.data;
-    }
 
-    let address: string | null = null;
-    if (Array.isArray(allocs) && allocs.length > 0) {
-      const primary = allocs.find((a) => a.attributes.is_default) || allocs[0];
-      const host = primary.attributes.ip_alias || primary.attributes.ip;
-      address = `${host}:${primary.attributes.port}`;
-    }
+      let address: string | null = null;
+      if (Array.isArray(allocs) && allocs.length > 0) {
+        const primary = allocs.find((a) => a.attributes.is_default) || allocs[0];
+        const host = primary.attributes.ip_alias || primary.attributes.ip;
+        address = `${host}:${primary.attributes.port}`;
+      }
 
-    discovered.push({
-      id: slugifyServerId(identifier),
-      name: name.slice(0, 80),
-      panel,
-      identifier,
-      token,
-      address,
-      sftp,
-    });
-  }
+      return {
+        id: slugifyServerId(identifier),
+        name: name.slice(0, 80),
+        panel,
+        identifier,
+        token,
+        address,
+        sftp,
+      };
+    })
+  );
 
+  const discovered = resolved.filter((s): s is DiscoveredServer => s !== null);
   if (discovered.length === 0) throw Error("No valid servers found");
   return discovered;
 }
