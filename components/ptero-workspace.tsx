@@ -135,16 +135,18 @@ export function PteroWorkspace({
   servers,
   selectedId,
   initialTab,
+  userId,
   userEmail,
 }: {
   servers: SafeServer[];
   selectedId: string;
   initialTab: NavTabId;
+  userId: string;
   userEmail?: string;
 }) {
   const router = useRouter();
   const activeServer = servers.find((s) => s.id === selectedId) || servers[0];
-  const cacheKey = `ptero_cache_v1_${activeServer.id}`;
+  const cacheKey = `ptero_cache_v1_${userId}:${activeServer.id}:${activeServer.role}`;
 
   const [serverName, setServerName] = useState(activeServer.name);
   const [activeTab, setActiveTab] = useState<NavTabId>(initialTab);
@@ -184,9 +186,10 @@ export function PteroWorkspace({
 
   const saveSnapshot = useCallback(
     (patch: Partial<CachedServerSnapshot>) => {
-      if (typeof window === "undefined") return;
       try {
-        const existing = JSON.parse(window.localStorage.getItem(cacheKey) || "{}") as CachedServerSnapshot;
+        const raw = window.localStorage.getItem(cacheKey);
+        if (raw === null) return; // Logout may have removed it while a tab request was pending.
+        const existing = JSON.parse(raw) as CachedServerSnapshot;
         window.localStorage.setItem(cacheKey, JSON.stringify({ ...existing, ...patch }));
       } catch {
         // Ignore storage quota issues
@@ -200,9 +203,9 @@ export function PteroWorkspace({
     "terminal",
     "status",
     ...(activeServer.hasToken
-      ? (["files", "plugins", "schedules", "backups", "network", "startup"] as NavTabId[])
+      ? (["files", "plugins", "schedules", "backups", "network"] as NavTabId[])
       : []),
-    ...(activeServer.hasToken && canManage ? (["users"] as NavTabId[]) : []),
+    ...(activeServer.hasToken && canManage ? (["startup", "users"] as NavTabId[]) : []),
     "settings",
     ...(activeServer.hasToken ? (["activity"] as NavTabId[]) : []),
   ];
@@ -272,7 +275,7 @@ export function PteroWorkspace({
             saveSnapshot({ allocations: d.allocations });
           }
         });
-      } else if ((next === "startup" || next === "status") && startup === null) {
+      } else if (canManage && (next === "startup" || next === "status") && startup === null) {
         void fetchTabView("startup").then((d) => {
           if (d?.startup) {
             setStartup(d.startup);
@@ -302,6 +305,7 @@ export function PteroWorkspace({
       activity,
       allocations,
       backups,
+      canManage,
       dir,
       fetchTabView,
       files,
@@ -335,6 +339,7 @@ export function PteroWorkspace({
     let cancelled = false;
     try {
       const raw = window.localStorage.getItem(cacheKey);
+      if (raw === null) window.localStorage.setItem(cacheKey, "{}");
       if (raw) {
         const snap = JSON.parse(raw) as CachedServerSnapshot;
         queueMicrotask(() => {
@@ -501,8 +506,10 @@ export function PteroWorkspace({
 
     const startSseFallback = () => {
       if (disposed || es) return;
+      setStreamMode("connecting");
       es = new EventSource(`/api/servers/${encodeURIComponent(activeServer.id)}/stream`);
       es.onmessage = (evt) => {
+        if (disposed) return;
         try {
           const msg = JSON.parse(evt.data) as {
             type?: string;
@@ -530,6 +537,14 @@ export function PteroWorkspace({
       };
       es.onerror = () => setStreamMode("connecting");
     };
+
+    if (!rolePermissions[activeServer.role].includes("console.send")) {
+      startSseFallback();
+      return () => {
+        disposed = true;
+        es?.close();
+      };
+    }
 
     void fetch(`/api/servers/${encodeURIComponent(activeServer.id)}/websocket`, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
@@ -565,6 +580,7 @@ export function PteroWorkspace({
         };
 
         ws.onmessage = (evt) => {
+          if (disposed || es) return;
           try {
             const payload = JSON.parse(String(evt.data || "{}")) as { event?: string; args?: unknown[] };
             const ev = payload.event;
@@ -623,11 +639,10 @@ export function PteroWorkspace({
         };
 
         ws.onclose = () => {
+          if (disposed) return;
           wsRef.current = null;
-          if (!opened && !disposed) {
-            if (wsConnectTimer) clearTimeout(wsConnectTimer);
-            startSseFallback();
-          }
+          if (wsConnectTimer) clearTimeout(wsConnectTimer);
+          startSseFallback();
         };
       })
       .catch(() => {
@@ -645,7 +660,7 @@ export function PteroWorkspace({
       }
       es?.close();
     };
-  }, [activeServer.hasToken, activeServer.id, autoLive]);
+  }, [activeServer.hasToken, activeServer.id, activeServer.role, autoLive]);
 
   useEffect(() => {
     if (logBoxRef.current) {

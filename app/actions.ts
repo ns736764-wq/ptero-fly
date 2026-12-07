@@ -1,7 +1,9 @@
 "use server";
+import { cookies } from "next/headers";
+import { encryptToken } from "@/lib/token-storage";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { access, clientApi, discoverPterodactylServers, invalidateServerCache } from "@/lib/hosting";
+import { access, accessCookieName, clientApi, discoverPterodactylServers, invalidateServerCache } from "@/lib/hosting";
 import type { Permission } from "@/lib/permissions";
 
 export async function login(form: FormData) {
@@ -14,7 +16,14 @@ export async function login(form: FormData) {
 }
 
 export async function logout() {
-  await (await createClient()).auth.signOut();
+  const db = await createClient();
+  const { data: { user } } = await db.auth.getUser();
+  if (user) invalidateServerCache(user.id);
+  const store = await cookies();
+  for (const { name } of store.getAll()) {
+    if (name.startsWith("ptero_fast_")) store.delete(name);
+  }
+  await db.auth.signOut();
   redirect("/");
 }
 
@@ -37,7 +46,7 @@ export async function operate(form: FormData) {
   let success = false;
   try {
     if (!Object.hasOwn(actions, action)) throw Error();
-    const { server } = await access(id, actions[action]);
+    const { server } = await access(id, actions[action], { fresh: true });
     if (action === "member") {
       const db = await createClient();
       const { error } = await db.rpc("set_server_member", {
@@ -89,7 +98,7 @@ export async function connectServer(form: FormData) {
         name: s.name,
         panel: s.panel,
         identifier: s.identifier,
-        token: s.token,
+        token: encryptToken(s.token, { userId: user.id, id: s.id, panel: s.panel, identifier: s.identifier }),
         address: s.address,
         sftp: s.sftp,
       })),
@@ -112,6 +121,7 @@ export async function disconnectServer(form: FormData) {
 
   const id = String(form.get("id") || "").trim();
   const { error } = await db.from("connected_servers").delete().eq("user_id", user.id).eq("id", id);
+  (await cookies()).delete(accessCookieName(id));
   invalidateServerCache(user.id, id);
   redirect(error ? `/?server=${encodeURIComponent(id)}&tab=settings&message=failed` : "/?tab=home&message=disconnected");
 }

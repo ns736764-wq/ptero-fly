@@ -1,5 +1,7 @@
 import "server-only";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import { panelFetch, validatePanelUrl } from "./panel-network";
+import { decryptToken } from "./token-storage";
 import { cookies } from "next/headers";
 import { createClient } from "./supabase/server";
 import { rolePermissions, type Role, type Permission } from "./permissions";
@@ -30,13 +32,7 @@ type ConnectedRow = {
   sftp: string | null;
 };
 
-export function validatePanelUrl(raw: string): string {
-  const panel = new URL(raw.trim());
-  if (panel.protocol !== "https:" || panel.username || panel.password) {
-    throw Error("Invalid hosting configuration");
-  }
-  return panel.origin;
-}
+export { validatePanelUrl };
 
 export function slugifyServerId(raw: string): string {
   const slug = raw
@@ -52,12 +48,9 @@ export function slugifyServerId(raw: string): string {
 export function inventory(): Record<string, Server> {
   const records = JSON.parse(process.env.PTERO_SERVERS_JSON || "{}");
   for (const [id, item] of Object.entries(records) as [string, Server][]) {
-    const panel = new URL(item.panel);
+    validatePanelUrl(item.panel);
     if (
       !/^[a-z0-9-]+$/.test(id) ||
-      panel.protocol !== "https:" ||
-      panel.username ||
-      panel.password ||
       !/^[a-zA-Z0-9-]+$/.test(item.identifier) ||
       !item.name
     ) {
@@ -67,7 +60,7 @@ export function inventory(): Record<string, Server> {
   return records;
 }
 
-function rowToServer(row: ConnectedRow): Server | null {
+function rowToServer(row: ConnectedRow, userId: string): Server | null {
   if (
     typeof row.id !== "string" ||
     !/^[a-z0-9-]+$/.test(row.id) ||
@@ -79,9 +72,10 @@ function rowToServer(row: ConnectedRow): Server | null {
   ) {
     return null;
   }
+  let token;
   try {
-    const panel = new URL(row.panel);
-    if (panel.protocol !== "https:" || panel.username || panel.password) return null;
+    const panel = validatePanelUrl(row.panel);
+    token = row.token ? decryptToken(row.token, { userId, id: row.id, panel, identifier: row.identifier }) : undefined;
   } catch {
     return null;
   }
@@ -89,7 +83,7 @@ function rowToServer(row: ConnectedRow): Server | null {
     name: row.name,
     panel: row.panel,
     identifier: row.identifier,
-    token: row.token || undefined,
+    token,
     address: row.address || undefined,
     plan: row.plan || undefined,
     renewal: row.renewal || undefined,
@@ -109,57 +103,45 @@ const accessCache = new Map<string, CachedAccess>();
 const ACCESS_CACHE_TTL_MS = 120000;
 const ACCESS_COOKIE_TTL_MS = 300000;
 
-function cookieKey(): Buffer {
-  const seed =
-    process.env.PTERO_COOKIE_SECRET ||
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-    "ptero-fly-ephemeral-key";
-  return createHash("sha256").update(seed).digest();
+function cookieKey(): Buffer | null {
+  const secret = process.env.PTERO_COOKIE_SECRET;
+  if (!secret || secret.trim().length < 32) return null;
+  return createHash("sha256").update("access-cookie-v2\0").update(secret).digest();
 }
 
 export function accessCookieName(serverId: string) {
-  return `ptero_fast_${serverId}`;
+  return "ptero_fast_" + serverId;
 }
 
-export function sealAccessCookie(userId: string, serverId: string, server: Server, role: Role): string {
+// A cold instance can recover inventory credentials locally. Connected-server
+// credentials stay in Supabase and the server-side access cache.
+export function sealAccessCookie(userId: string, serverId: string, server: Server, role: Role): string | null {
+  const key = cookieKey();
+  if (!key || server.source === "connected") return null;
   const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", cookieKey(), iv);
-  const payload = JSON.stringify({
-    u: userId,
-    s: serverId,
-    server,
-    role,
-    exp: Date.now() + ACCESS_COOKIE_TTL_MS,
-  });
-  const enc = Buffer.concat([cipher.update(payload, "utf8"), cipher.final()]);
-  const tag = cipher.getAuthTag();
-  return `${iv.toString("base64url")}.${tag.toString("base64url")}.${enc.toString("base64url")}`;
+  const cipher = createCipheriv("aes-256-gcm", key, iv);
+  const payload = JSON.stringify({ userId, serverId, role, expiresAt: Date.now() + ACCESS_COOKIE_TTL_MS });
+  const data = Buffer.concat([cipher.update(payload, "utf8"), cipher.final()]);
+  return [iv, cipher.getAuthTag(), data].map((part) => part.toString("base64url")).join(".");
 }
 
 async function readAccessCookie(userId: string, serverId: string): Promise<CachedAccess | null> {
-  if (process.env.VITEST) return null;
+  const key = cookieKey();
+  if (!key) return null;
   try {
-    const store = await cookies();
-    const raw = store.get(accessCookieName(serverId))?.value;
+    const raw = (await cookies()).get(accessCookieName(serverId))?.value;
     if (!raw) return null;
     const parts = raw.split(".");
     if (parts.length !== 3) return null;
-    const [ivB64, tagB64, encB64] = parts;
-    const decipher = createDecipheriv("aes-256-gcm", cookieKey(), Buffer.from(ivB64, "base64url"));
-    decipher.setAuthTag(Buffer.from(tagB64, "base64url"));
-    const json = Buffer.concat([decipher.update(Buffer.from(encB64, "base64url")), decipher.final()]).toString("utf8");
-    const parsed = JSON.parse(json) as { u?: string; s?: string; server?: Server; role?: Role; exp?: number };
-    if (
-      parsed.u !== userId ||
-      parsed.s !== serverId ||
-      !parsed.server ||
-      !parsed.role ||
-      !parsed.exp ||
-      parsed.exp <= Date.now()
-    ) {
-      return null;
-    }
-    return { server: parsed.server, role: parsed.role, expiresAt: parsed.exp };
+    const [iv, tag, data] = parts.map((part) => Buffer.from(part, "base64url"));
+    const decipher = createDecipheriv("aes-256-gcm", key, iv, { authTagLength: 16 });
+    decipher.setAuthTag(tag);
+    const payload = JSON.parse(Buffer.concat([decipher.update(data), decipher.final()]).toString("utf8"));
+    if (payload.userId !== userId || payload.serverId !== serverId ||
+        !Object.hasOwn(rolePermissions, payload.role) || !(payload.expiresAt > Date.now())) return null;
+    const servers = inventory();
+    if (!Object.hasOwn(servers, serverId)) return null;
+    return { server: servers[serverId], role: payload.role, expiresAt: payload.expiresAt };
   } catch {
     return null;
   }
@@ -224,41 +206,40 @@ export async function loadWorkspace() {
 
   if (!connectedRes.error && Array.isArray(connectedRes.data)) {
     for (const raw of connectedRes.data as ConnectedRow[]) {
-      const server = rowToServer(raw);
+      const server = rowToServer(raw, user.id);
       if (!server) continue;
-      if (!Object.hasOwn(servers, raw.id)) {
+      const hasMembership = rows.some((row) => row.server_id === raw.id);
+      if (!Object.hasOwn(servers, raw.id) || !hasMembership) {
         servers[raw.id] = server;
       }
-      if (!rows.some((r) => r.server_id === raw.id)) {
+      if (!hasMembership) {
         rows.push({ server_id: raw.id, role: "owner" });
       }
     }
   }
 
   // Prime warm-instance access cache so immediate API calls skip DB round-trips
-  if (!process.env.VITEST) {
-    const expiresAt = Date.now() + ACCESS_CACHE_TTL_MS;
-    for (const row of rows) {
-      if (Object.hasOwn(servers, row.server_id)) {
-        accessCache.set(`${user.id}:${row.server_id}`, {
-          server: servers[row.server_id],
-          role: row.role,
-          expiresAt,
-        });
-      }
+  const expiresAt = Date.now() + ACCESS_CACHE_TTL_MS;
+  for (const row of rows) {
+    if (Object.hasOwn(servers, row.server_id)) {
+      accessCache.set(`${user.id}:${row.server_id}`, {
+        server: servers[row.server_id],
+        role: row.role,
+        expiresAt,
+      });
     }
   }
 
   return { user, servers, rows };
 }
 
-export async function access(id: string, required: Permission) {
+export async function access(id: string, required: Permission, { fresh = false } = {}) {
   const db = await createClient();
   const user = await resolveUser(db);
   if (!user) throw Error("Access denied");
 
   const cacheKey = `${user.id}:${id}`;
-  if (!process.env.VITEST) {
+  if (!fresh) {
     const cached = accessCache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now()) {
       if (!rolePermissions[cached.role]?.includes(required)) throw Error("Access denied");
@@ -288,13 +269,11 @@ export async function access(id: string, required: Permission) {
 
   if (member && Object.hasOwn(servers, id)) {
     if (!rolePermissions[member.role]?.includes(required)) throw Error("Access denied");
-    if (!process.env.VITEST) {
-      accessCache.set(cacheKey, {
-        server: servers[id],
-        role: member.role,
-        expiresAt: Date.now() + ACCESS_CACHE_TTL_MS,
-      });
-    }
+    accessCache.set(cacheKey, {
+      server: servers[id],
+      role: member.role,
+      expiresAt: Date.now() + ACCESS_CACHE_TTL_MS,
+    });
     return { server: servers[id], role: member.role, userId: user.id };
   }
 
@@ -304,17 +283,15 @@ export async function access(id: string, required: Permission) {
 
   if (!connectedRes.error && Array.isArray(connectedRes.data)) {
     const match = (connectedRes.data as ConnectedRow[]).find((r) => r.id === id);
-    const server = match ? rowToServer(match) : null;
+    const server = match ? rowToServer(match, user.id) : null;
     if (server) {
       const role: Role = member?.role || "owner";
       if (!rolePermissions[role]?.includes(required)) throw Error("Access denied");
-      if (!process.env.VITEST) {
-        accessCache.set(cacheKey, {
-          server,
-          role,
-          expiresAt: Date.now() + ACCESS_CACHE_TTL_MS,
-        });
-      }
+      accessCache.set(cacheKey, {
+        server,
+        role,
+        expiresAt: Date.now() + ACCESS_CACHE_TTL_MS,
+      });
       return { server, role, userId: user.id };
     }
   }
@@ -336,10 +313,9 @@ export async function clientApiRequest(
 ) {
   if (!server.token) throw Error("Provider API unavailable");
   const url = new URL("/api/client/servers/" + server.identifier + path, server.panel);
-  const response = await fetch(url, {
+  const response = await panelFetch(url, {
     method,
     cache: "no-store",
-    redirect: "error",
     signal: AbortSignal.timeout(timeoutMs),
     headers: {
       Authorization: "Bearer " + server.token,
@@ -391,10 +367,9 @@ export async function discoverPterodactylServers(rawPanel: string, rawToken: str
   if (!token) throw Error("API key required");
 
   const listUrl = new URL("/api/client?per_page=50", panel);
-  const response = await fetch(listUrl, {
+  const response = await panelFetch(listUrl, {
     method: "GET",
     cache: "no-store",
-    redirect: "error",
     signal: AbortSignal.timeout(8000),
     headers: {
       Authorization: "Bearer " + token,
@@ -465,10 +440,9 @@ export async function timedClientGet(server: Server, path: string) {
 export async function clientApiText(server: Server, path: string): Promise<string | null> {
   if (!server.token) return null;
   const url = new URL("/api/client/servers/" + server.identifier + path, server.panel);
-  const response = await fetch(url, {
+  const response = await panelFetch(url, {
     method: "GET",
     cache: "no-store",
-    redirect: "error",
     signal: AbortSignal.timeout(8000),
     headers: {
       Authorization: "Bearer " + server.token,

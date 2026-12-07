@@ -13,7 +13,7 @@ export async function GET(
   }
 
   try {
-    const { server } = await access(id, "server.view");
+    const { server } = await access(id, "console.send", { fresh: true });
     if (!server.token) {
       return NextResponse.json({ error: "Provider-only server" }, { status: 404 });
     }

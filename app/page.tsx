@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { PanelShell, type NavItem, type NavTabId } from "@/components/panel-shell";
 import { type SafeServer } from "@/components/ptero-tabs";
+import { ClearWorkspaceCache } from "@/components/clear-workspace-cache";
 import { PteroWorkspace } from "@/components/ptero-workspace";
 import { Badge, Button } from "@/components/ui";
 import {
@@ -65,6 +66,7 @@ export default async function Home({
   if (!user) {
     return (
       <div className="min-h-screen">
+        {workspace && <ClearWorkspaceCache />}
         <header className="sticky top-0 z-20 border-b border-[#1f2436] bg-[#07080d]/85 backdrop-blur-md">
           <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
             <Link href="/" className="inline-flex items-center gap-2.5">
@@ -133,9 +135,11 @@ export default async function Home({
 
   return (
     <AuthenticatedWorkspace
+      key={`${user.id}:${selected.role}`}
       available={available}
       servers={servers}
       selected={selected}
+      userId={user.id}
       userEmail={user.email}
       rawTab={query.tab}
       notice={notice}
@@ -293,6 +297,7 @@ async function AuthenticatedWorkspace({
   available,
   servers,
   selected,
+  userId,
   userEmail,
   rawTab,
   notice,
@@ -300,6 +305,7 @@ async function AuthenticatedWorkspace({
   available: { server_id: string; role: Role }[];
   servers: Record<string, Server>;
   selected: { server_id: string; role: Role };
+  userId: string;
   userEmail?: string;
   rawTab?: string;
   notice: { text: string; tone: "green" | "red" } | null;
@@ -339,6 +345,8 @@ async function AuthenticatedWorkspace({
         </div>
       )}
       <PteroWorkspace
+        key={selected.server_id}
+        userId={userId}
         servers={safeServers}
         selectedId={selected.server_id}
         initialTab={initialTab}

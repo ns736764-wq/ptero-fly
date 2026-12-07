@@ -1,25 +1,34 @@
 import { afterEach, expect, it, vi } from "vitest";
+vi.mock("undici", async (importOriginal) => ({
+  ...await importOriginal<typeof import("undici")>(),
+  fetch: (...args: Parameters<typeof fetch>) => fetch(...args),
+}));
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
 vi.mock("server-only", () => ({}));
 const { accounts } = vi.hoisted(() => ({ accounts: vi.fn() }));
 vi.mock("./supabase/server", () => ({ createClient: accounts }));
-import { access, clientApi, discoverPterodactylServers, slugifyServerId, validatePanelUrl } from "./hosting";
+import { access, clientApi, discoverPterodactylServers, invalidateServerCache, sealAccessCookie, slugifyServerId, validatePanelUrl } from "./hosting";
 
 const purchase = { name: "Test purchase", panel: "https://example.invalid", identifier: "abc123" };
-function viewer() {
+function member(role = "viewer") {
   vi.stubEnv("PTERO_SERVERS_JSON", JSON.stringify({ purchased: purchase, another: purchase }));
   accounts.mockResolvedValue({
     auth: { getUser: async () => ({ data: { user: { id: "customer" } } }) },
-    from: () => ({ select: () => ({ eq: () => ({data:[{server_id:"purchased",role:"viewer"}]}) }) })
+    from: () => ({ select: () => ({ eq: () => ({data:[{server_id:"purchased",role}]}) }) })
   });
 }
-afterEach(() => {vi.unstubAllEnvs();vi.unstubAllGlobals();});
+afterEach(() => {
+  invalidateServerCache("customer");
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
 it("checks membership of the requested purchase", async () => {
-  viewer();
+  member();
   await expect(access("another","server.view")).rejects.toThrow("Access denied");
   await expect(access("purchased","server.view")).resolves.toMatchObject({role:"viewer"});
 });
 it("denies viewer control on an assigned purchase", async () => {
-  viewer();
+  member();
   await expect(access("purchased","power.start")).rejects.toThrow("Access denied");
 });
 it("keeps provider-only purchases disconnected from the API",async () => {
@@ -68,4 +77,22 @@ it("discovers servers using only Panel URL and Client API Key", async () => {
       sftp: "p1.heavycore.in:2022",
     },
   ]);
+});
+
+it("rechecks a cached owner's current membership for sensitive operations", async () => {
+  member("owner");
+  await expect(access("purchased", "console.send")).resolves.toMatchObject({ role: "owner" });
+  member("viewer");
+  await expect(access("purchased", "console.send", { fresh: true })).rejects.toThrow("Access denied");
+});
+
+it("disables fast cookies without a strong server secret", () => {
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "a".repeat(64));
+  for (const secret of ["", "x".repeat(31)]) {
+    vi.stubEnv("PTERO_COOKIE_SECRET", secret);
+    expect(sealAccessCookie("customer", "purchased", purchase, "viewer")).toBeNull();
+  }
+  vi.stubEnv("PTERO_COOKIE_SECRET", "x".repeat(32));
+  expect(sealAccessCookie("customer", "purchased", purchase, "viewer")).toBeTypeOf("string");
+  expect(sealAccessCookie("customer", "purchased", { ...purchase, source: "connected" }, "owner")).toBeNull();
 });

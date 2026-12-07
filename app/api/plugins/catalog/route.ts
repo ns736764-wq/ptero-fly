@@ -146,6 +146,21 @@ type HangarVersion = {
   platformDependenciesFormatted?: Record<string, string[]>;
 };
 
+function externalUrl(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  try {
+    const url = new URL(raw);
+    return url.protocol === "https:" || url.protocol === "http:" ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+function projectLink(label: string | undefined, raw: unknown) {
+  const url = externalUrl(raw);
+  return label && url ? [{ label, url }] : [];
+}
+
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const rawSource = url.searchParams.get("source");
@@ -207,11 +222,12 @@ export async function GET(request: Request) {
           issues_url?: string | null;
           discord_url?: string | null;
         };
-        const links: Array<{ label: string; url: string }> = [];
-        if (p.source_url) links.push({ label: "Source", url: p.source_url });
-        if (p.wiki_url) links.push({ label: "Wiki", url: p.wiki_url });
-        if (p.issues_url) links.push({ label: "Issues", url: p.issues_url });
-        if (p.discord_url) links.push({ label: "Discord", url: p.discord_url });
+        const links = [
+          ...projectLink("Source", p.source_url),
+          ...projectLink("Wiki", p.wiki_url),
+          ...projectLink("Issues", p.issues_url),
+          ...projectLink("Discord", p.discord_url),
+        ];
 
         const details: CatalogPluginDetails = {
           body: cleanDescriptionText(p.body || p.description || ""),
@@ -246,9 +262,8 @@ export async function GET(request: Request) {
         };
         const links = (p.settings?.links || [])
           .flatMap((group) => group.links || [])
-          .filter((l): l is { name: string; url: string } => Boolean(l.name && l.url))
-          .slice(0, 6)
-          .map((l) => ({ label: l.name, url: l.url }));
+          .flatMap((link) => projectLink(link.name, link.url))
+          .slice(0, 6);
 
         const supportedPlatforms = p.supportedPlatforms || {};
         const loaders = Object.keys(supportedPlatforms).map((k) => k.toLowerCase());
@@ -288,10 +303,11 @@ export async function GET(request: Request) {
         };
       };
       const mod = payload.data;
-      const links: Array<{ label: string; url: string }> = [];
-      if (mod?.links?.sourceUrl) links.push({ label: "Source", url: mod.links.sourceUrl });
-      if (mod?.links?.wikiUrl) links.push({ label: "Wiki", url: mod.links.wikiUrl });
-      if (mod?.links?.issuesUrl) links.push({ label: "Issues", url: mod.links.issuesUrl });
+      const links = [
+        ...projectLink("Source", mod?.links?.sourceUrl),
+        ...projectLink("Wiki", mod?.links?.wikiUrl),
+        ...projectLink("Issues", mod?.links?.issuesUrl),
+      ];
 
       const details: CatalogPluginDetails = {
         body: cleanDescriptionText(mod?.summary || ""),
@@ -492,7 +508,7 @@ export async function GET(request: Request) {
         downloads: hit.downloads,
         iconUrl: hit.icon_url || null,
         categories: (hit.display_categories || hit.categories || []).slice(0, 4),
-        pageUrl: `https://modrinth.com/plugin/${hit.slug}`,
+        pageUrl: `https://modrinth.com/plugin/${encodeURIComponent(hit.slug)}`,
       }));
       return cachedJson({ plugins, page, totalPages });
     }
@@ -579,7 +595,7 @@ export async function GET(request: Request) {
         downloads: mod.downloadCount,
         iconUrl: mod.logo?.thumbnailUrl || mod.logo?.url || null,
         categories: (mod.categories || []).map((c) => c.name).slice(0, 4),
-        pageUrl: mod.links?.websiteUrl || `https://www.curseforge.com/minecraft/bukkit-plugins/${mod.slug}`,
+        pageUrl: externalUrl(mod.links?.websiteUrl) || `https://www.curseforge.com/minecraft/bukkit-plugins/${encodeURIComponent(mod.slug)}`,
         latestFile: latestJar
           ? {
               versionNumber: latestJar.displayName,

@@ -1,4 +1,6 @@
+import { WebSocket } from "undici";
 import { access, clientApi, timedClientGet } from "@/lib/hosting";
+import { wingsWebSocket } from "@/lib/panel-network";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 290;
@@ -18,7 +20,7 @@ export async function GET(
 
   let server;
   try {
-    const res = await access(id, "server.view");
+    const res = await access(id, "console.view");
     server = res.server;
     if (!server.token) return new Response("Provider-only server", { status: 404 });
   } catch {
@@ -27,9 +29,12 @@ export async function GET(
 
   const encoder = new TextEncoder();
 
+  let cancelStream: (() => void) | undefined;
   const stream = new ReadableStream({
     async start(controller) {
       let closed = false;
+      let polling = false;
+      let authTimeout: ReturnType<typeof setTimeout> | undefined;
       let wingsSocket: WebSocket | null = null;
       let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
       let keepAliveTimer: ReturnType<typeof setInterval> | null = null;
@@ -46,6 +51,8 @@ export async function GET(
       const cleanup = () => {
         if (closed) return;
         closed = true;
+        request.signal.removeEventListener("abort", cleanup);
+        clearTimeout(authTimeout);
         if (fallbackTimer) clearTimeout(fallbackTimer);
         if (keepAliveTimer) clearInterval(keepAliveTimer);
         if (wingsSocket && wingsSocket.readyState <= WebSocket.OPEN) {
@@ -58,7 +65,9 @@ export async function GET(
         } catch {}
       };
 
-      request.signal.addEventListener("abort", cleanup);
+      cancelStream = cleanup;
+      if (request.signal.aborted) return cleanup();
+      request.signal.addEventListener("abort", cleanup, { once: true });
 
       keepAliveTimer = setInterval(() => {
         if (!closed) {
@@ -71,6 +80,8 @@ export async function GET(
       }, 15000);
 
       const startFastPollFallback = async () => {
+        if (closed || polling) return;
+        polling = true;
         send({ type: "mode", mode: "poll" });
         const tick = async () => {
           if (closed) return;
@@ -102,16 +113,16 @@ export async function GET(
           data?: { token?: string; socket?: string };
         } | null;
 
+        if (closed) return;
         if (!wsCreds?.data?.token || !wsCreds?.data?.socket) {
           await startFastPollFallback();
           return;
         }
 
-        const wsOptions = { headers: { Origin: server.panel } } as unknown as string[];
-        wingsSocket = new WebSocket(wsCreds.data.socket, wsOptions);
+        wingsSocket = wingsWebSocket(wsCreds.data.socket, server.panel);
         let authed = false;
 
-        const authTimeout = setTimeout(() => {
+        authTimeout = setTimeout(() => {
           if (!authed && !closed) {
             try {
               wingsSocket?.close();
@@ -175,11 +186,8 @@ export async function GET(
 
         wingsSocket.addEventListener("close", () => {
           clearTimeout(authTimeout);
-          if (!closed && !authed) {
-            void startFastPollFallback();
-          } else if (!closed) {
-            cleanup();
-          }
+          if (authed) cleanup(); // EventSource reconnects and resumes console output.
+          else void startFastPollFallback();
         });
 
         wingsSocket.addEventListener("error", () => {
@@ -192,6 +200,7 @@ export async function GET(
         await startFastPollFallback();
       }
     },
+    cancel() { cancelStream?.(); },
   });
 
   return new Response(stream, {

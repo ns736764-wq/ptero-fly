@@ -9,7 +9,7 @@ import {
   sealAccessCookie,
   timedClientGet,
 } from "@/lib/hosting";
-import type { Permission } from "@/lib/permissions";
+import { rolePermissions, type Permission } from "@/lib/permissions";
 
 export const dynamic = "force-dynamic";
 
@@ -30,10 +30,33 @@ function safePluginDownloadUrl(raw: unknown): string {
   return parsed.href;
 }
 
+class InvalidPath extends Error {}
+
+function validName(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0 && value !== "." && value !== ".." &&
+    !value.includes("/") && !value.includes("\\") && !value.includes("\0");
+}
+
+const viewPermissions: Record<string, Permission> = {
+  overview: "server.view",
+  bootstrap: "server.view",
+  activity: "server.view",
+  schedules: "server.view",
+  network: "server.view",
+  logs: "console.view",
+  files: "files.view",
+  fileContent: "files.view",
+  plugins: "files.view",
+  backups: "backups.view",
+  backupDownload: "backups.view",
+  subusers: "users.manage",
+  startup: "users.manage",
+};
+
 function safePath(raw: unknown): string {
   const value = String(raw || "/").trim();
-  if (!value.startsWith("/") || value.split("/").includes("..")) {
-    throw Error("Invalid path");
+  if (!value.startsWith("/") || value.split("/").includes("..") || value.includes("\\") || value.includes("\0")) {
+    throw new InvalidPath("Invalid path");
   }
   return value;
 }
@@ -50,13 +73,18 @@ export async function GET(
   const url = new URL(request.url);
   const view = url.searchParams.get("view") || "overview";
 
+  if (!Object.hasOwn(viewPermissions, view)) {
+    return NextResponse.json({ error: "Unknown view" }, { status: 400 });
+  }
   try {
-    const { server, role, userId } = await access(id, "server.view");
+    const required = viewPermissions[view];
+    const { server, role, userId } = await access(id, required, { fresh: view === "bootstrap" || required === "users.manage" });
     if (!server.token) {
       return NextResponse.json({ error: "Provider-only server", role }, { status: 404 });
     }
 
     if (view === "bootstrap") {
+      const permissions = rolePermissions[role];
       const [
         metaRes,
         usageRes,
@@ -71,14 +99,14 @@ export async function GET(
       ] = await Promise.allSettled([
         timedClientGet(server, ""),
         timedClientGet(server, "/resources"),
-        readLatestConsoleLogs(server, 120),
-        clientApi(server, "/files/list?directory=%2F"),
-        clientApi(server, "/files/list?directory=%2Fplugins"),
-        clientApi(server, "/backups"),
-        clientApi(server, "/startup"),
+        permissions.includes("console.view") ? readLatestConsoleLogs(server, 120) : null,
+        permissions.includes("files.view") ? clientApi(server, "/files/list?directory=%2F") : null,
+        permissions.includes("files.view") ? clientApi(server, "/files/list?directory=%2Fplugins") : null,
+        permissions.includes("backups.view") ? clientApi(server, "/backups") : null,
+        permissions.includes("users.manage") ? clientApi(server, "/startup") : null,
         clientApi(server, "/schedules"),
         clientApi(server, "/activity"),
-        clientApi(server, "/users"),
+        permissions.includes("users.manage") ? clientApi(server, "/users") : null,
       ]);
 
       const metaTimed = metaRes.status === "fulfilled" ? metaRes.value : null;
@@ -97,13 +125,16 @@ export async function GET(
         subusers: subusersRes.status === "fulfilled" ? subusersRes.value?.data || null : null,
       });
 
-      res.cookies.set(accessCookieName(id), sealAccessCookie(userId, id, server, role), {
-        httpOnly: true,
-        sameSite: "lax",
-        secure: process.env.NODE_ENV === "production",
-        maxAge: 300,
-        path: "/",
-      });
+      const cookie = sealAccessCookie(userId, id, server, role);
+      if (cookie) {
+        res.cookies.set(accessCookieName(id), cookie, {
+          httpOnly: true,
+          sameSite: "lax",
+          secure: process.env.NODE_ENV === "production",
+          maxAge: 300,
+          path: "/",
+        });
+      }
       return res;
     }
 
@@ -186,7 +217,7 @@ export async function GET(
     return NextResponse.json({ error: "Unknown view" }, { status: 400 });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Request failed";
-    return NextResponse.json({ error: message }, { status: message === "Access denied" ? 403 : 500 });
+    return NextResponse.json({ error: message }, { status: err instanceof InvalidPath ? 400 : message === "Access denied" ? 403 : 500 });
   }
 }
 
@@ -240,7 +271,7 @@ export async function POST(
       return NextResponse.json({ error: "Unsupported operation" }, { status: 400 });
     }
 
-    const { server } = await access(id, required);
+    const { server } = await access(id, required, { fresh: true });
     if (!server.token) {
       return NextResponse.json({ error: "Provider API unavailable" }, { status: 400 });
     }
@@ -273,7 +304,7 @@ export async function POST(
       case "createFolder": {
         const root = safePath(body.root || "/");
         const name = String(body.name || "").trim();
-        if (!name || name.includes("/") || name.includes("..")) {
+        if (!validName(name) || name.includes("..")) {
           return NextResponse.json({ error: "Invalid folder name" }, { status: 400 });
         }
         await clientApiRequest(server, "POST", "/files/create-folder", { root, name });
@@ -281,9 +312,9 @@ export async function POST(
       }
       case "renameFile": {
         const root = safePath(body.root || "/");
-        const from = String(body.from || "").trim();
-        const to = String(body.to || "").trim();
-        if (!from || !to || from.includes("..") || to.includes("..")) {
+        const from = typeof body.from === "string" ? body.from.trim() : null;
+        const to = typeof body.to === "string" ? body.to.trim() : null;
+        if (!validName(from) || !validName(to)) {
           return NextResponse.json({ error: "Invalid file names" }, { status: 400 });
         }
         await clientApiRequest(server, "PUT", "/files/rename", { root, files: [{ from, to }] });
@@ -291,9 +322,9 @@ export async function POST(
       }
       case "deleteFiles": {
         const root = safePath(body.root || "/");
-        const files = Array.isArray(body.files) ? body.files.map((f) => String(f)).filter(Boolean) : [];
-        if (files.length === 0) {
-          return NextResponse.json({ error: "No files specified" }, { status: 400 });
+        const files = body.files;
+        if (!Array.isArray(files) || !files.length || !files.every(validName)) {
+          return NextResponse.json({ error: "Invalid file names" }, { status: 400 });
         }
         await clientApiRequest(server, "POST", "/files/delete", { root, files });
         return NextResponse.json({ ok: true });
@@ -301,7 +332,7 @@ export async function POST(
       case "installPlugin": {
         const fileUrl = safePluginDownloadUrl(body.url);
         const filename = String(body.filename || "").trim();
-        if (!filename || filename.includes("/") || filename.includes("..") || !/\.jar$/i.test(filename)) {
+        if (!validName(filename) || filename.includes("..") || !/\.jar$/i.test(filename)) {
           return NextResponse.json({ error: "Invalid plugin JAR filename" }, { status: 400 });
         }
         await clientApiRequest(
@@ -449,6 +480,6 @@ export async function POST(
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : "Operation failed";
-    return NextResponse.json({ error: message }, { status: message === "Access denied" ? 403 : 500 });
+    return NextResponse.json({ error: message }, { status: err instanceof InvalidPath ? 400 : message === "Access denied" ? 403 : 500 });
   }
 }
