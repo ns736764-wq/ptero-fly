@@ -1449,7 +1449,14 @@ export function ActivityTab({ items }: { items?: ActivityItem[] | null }) {
                   <Activity className="h-4 w-4" aria-hidden="true" />
                 </span>
                 <div>
-                  <p className="font-mono text-xs font-semibold text-white">{a.event}</p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="font-mono text-xs font-semibold text-white">{a.event}</p>
+                    {(a.relationships?.actor?.attributes?.username || a.relationships?.actor?.attributes?.email) && (
+                      <Badge tone="neutral">
+                        @{a.relationships.actor.attributes.username || a.relationships.actor.attributes.email}
+                      </Badge>
+                    )}
+                  </div>
                   <p className="text-xs text-slate-400">
                     {a.ip ? `${a.ip} · ` : ""}
                     {new Date(a.timestamp).toLocaleString()}
@@ -1461,6 +1468,90 @@ export function ActivityTab({ items }: { items?: ActivityItem[] | null }) {
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+export function DatabasesPreviewTab() {
+  const sample = [
+    { name: "s4_luckperms", host: "db1.ptero-fly.net:3306", user: "u4_k92mPx", remote: "%", max: 10 },
+    { name: "s4_coreprotect", host: "db1.ptero-fly.net:3306", user: "u4_q18zLt", remote: "127.0.0.1", max: 5 },
+  ];
+  return (
+    <Panel>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#23283b] pb-4">
+        <div className="flex items-center gap-2.5">
+          <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-orange-500/30 bg-orange-500/15 text-orange-300">
+            <Database className="h-4 w-4" aria-hidden="true" />
+          </span>
+          <div>
+            <h1 className="text-lg font-semibold text-white">MySQL Databases</h1>
+            <p className="text-xs text-slate-400">Create databases, inspect JDBC/PDO credentials, rotate passwords, and restrict remote hosts</p>
+          </div>
+        </div>
+        <Button type="button" variant="teal" size="sm" disabled>
+          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>New Database</span>
+        </Button>
+      </div>
+
+      <div className="mt-4 space-y-2.5">
+        {sample.map((db) => (
+          <div key={db.name} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#23283b] bg-[#090b12]/90 px-4 py-3 text-sm">
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="font-mono font-semibold text-white">{db.name}</span>
+                <Badge tone="neutral">{db.remote}</Badge>
+              </div>
+              <p className="mt-0.5 font-mono text-xs text-slate-400">
+                {db.user} @ {db.host} · max {db.max} connections
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <Badge tone="teal">Password Protected</Badge>
+              <Button type="button" variant="default" size="sm" disabled>
+                Rotate Password
+              </Button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </Panel>
+  );
+}
+
+export function AccountPreviewTab() {
+  return (
+    <div className="space-y-4">
+      <Panel>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#23283b] pb-4">
+          <div className="flex items-center gap-2.5">
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-orange-500/30 bg-orange-500/15 text-orange-300">
+              <KeyRound className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <div>
+              <h1 className="text-lg font-semibold text-white">Panel Account &amp; Security</h1>
+              <p className="text-xs text-slate-400">Manage Pterodactyl email, password, 2FA TOTP, Client API keys, and SFTP SSH keys</p>
+            </div>
+          </div>
+          <Badge tone="green">2FA Enabled</Badge>
+        </div>
+
+        <div className="mt-4 grid gap-4 md:grid-cols-2">
+          <div className="rounded-xl border border-[#23283b] bg-[#090b12]/90 p-4 text-xs space-y-2">
+            <p className="font-semibold text-white">Client API Keys</p>
+            <div className="rounded-lg border border-[#1f2436] bg-[#07090f] px-3 py-2 font-mono text-slate-300">
+              CI Deploy Token · ptlc_8k2f... · Any IP
+            </div>
+          </div>
+          <div className="rounded-xl border border-[#23283b] bg-[#090b12]/90 p-4 text-xs space-y-2">
+            <p className="font-semibold text-white">SFTP SSH Public Keys</p>
+            <div className="rounded-lg border border-[#1f2436] bg-[#07090f] px-3 py-2 font-mono text-slate-300">
+              MacBook Pro · SHA256:xK9n2P...
+            </div>
+          </div>
+        </div>
+      </Panel>
     </div>
   );
 }

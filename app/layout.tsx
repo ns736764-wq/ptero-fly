@@ -20,7 +20,7 @@ export const metadata: Metadata = {
   metadataBase: new URL("https://ptero-fly.vercel.app"),
   title: "Ptero-fly — Minecraft Server Control",
   description:
-    "High-speed Pterodactyl Minecraft server control workspace with live WebSocket console, telemetry, files, Modrinth/Hangar/CurseForge plugins, schedules, databases, and backups.",
+    "High-speed Pterodactyl Minecraft server control workspace with live WebSocket console, telemetry, files (chmod & URL pull), Modrinth/Hangar/CurseForge plugins, automated schedule backups with progress rings, MySQL databases, and account 2FA/SSH keys.",
   icons: { icon: "/favicon.svg" },
 };
 

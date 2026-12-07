@@ -1,9 +1,10 @@
 import Link from "next/link";
 import {
-  Activity,
+  Archive,
   CheckCircle2,
   Eye,
   Gamepad2,
+  KeyRound,
   Lock,
   Package,
   ShieldAlert,
@@ -185,18 +186,23 @@ function EntryView({ configured, unavailable }: { configured: boolean; unavailab
   const highlights = [
     {
       icon: <Terminal className="h-4 w-4 text-orange-400" aria-hidden="true" />,
-      title: "1-Hop WebSocket Console & Telemetry",
-      desc: "Instant terminal command dispatch, live CPU/RAM/network graphs, and Force Kill safety controls.",
+      title: "1-Hop WebSocket Console, Telemetry & Install Streams",
+      desc: "Instant commands with Up/Down history, Force Kill, CPU/RAM graphs, and live Wings install & transfer logs.",
     },
     {
       icon: <Package className="h-4 w-4 text-emerald-400" aria-hidden="true" />,
       title: "Modrinth, Hangar & CurseForge Installer",
-      desc: "Browse auto-updated releases & betas and pull plugin JARs straight into /plugins.",
+      desc: "Filter releases & versions across three registries and pull plugin JARs directly into /plugins.",
     },
     {
-      icon: <Activity className="h-4 w-4 text-amber-300" aria-hidden="true" />,
-      title: "Files, Schedules, Databases & Subusers",
-      desc: "Upload/compress files, edit configs, manage MySQL databases, backups, and team permissions.",
+      icon: <Archive className="h-4 w-4 text-amber-300" aria-hidden="true" />,
+      title: "Automated Schedule Backups & Live % Rings",
+      desc: "Track every manual and scheduled backup across all pages with circular progress indicators, lock, and restore.",
+    },
+    {
+      icon: <KeyRound className="h-4 w-4 text-violet-300" aria-hidden="true" />,
+      title: "Files (chmod / URL Pull), Databases & Account Keys",
+      desc: "Upload, compress, chmod, or pull remote archives, manage MySQL DBs, dynamic subusers, 2FA, API & SSH keys.",
     },
   ];
 
@@ -215,7 +221,7 @@ function EntryView({ configured, unavailable }: { configured: boolean; unavailab
             Instant Minecraft server control, built cleanly.
           </h1>
           <p className="mt-3 text-sm leading-relaxed text-slate-300">
-            Connect any Pterodactyl panel with just your Panel URL and API key. Stream console output, edit configs, install plugins, and control databases in one dark-mode panel.
+            Connect any Pterodactyl panel with just your Panel URL and API key. Stream console output, edit or chmod configs, track automated backups with live progress rings, install plugins, and manage account SSH/API keys in one workspace.
           </p>
         </div>
 

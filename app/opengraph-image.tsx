@@ -59,13 +59,13 @@ export default function OpenGraphImage() {
             Instant Pterodactyl control, rebuilt for speed.
           </div>
           <div style={{ fontSize: "24px", lineHeight: 1.45, color: "#cbd5e1" }}>
-            Live WebSocket console, real-time CPU &amp; RAM graphs, in-app file manager, Modrinth / Hangar / CurseForge
-            plugins, schedules, databases, and backups.
+            Live WebSocket console, real-time telemetry, files with chmod &amp; URL pull, Modrinth / Hangar / CurseForge
+            plugins, automated schedule backups with % rings, MySQL databases, and account SSH/2FA keys.
           </div>
         </div>
 
         <div style={{ display: "flex", gap: "14px" }}>
-          {["Live Console", "Modrinth + Hangar + CurseForge", "Files & Archives", "Databases & Backups"].map(
+          {["WebSocket Console", "Plugins (3 Sources)", "Scheduled Backups %", "Account & SSH Keys"].map(
             (chip) => (
               <div
                 key={chip}

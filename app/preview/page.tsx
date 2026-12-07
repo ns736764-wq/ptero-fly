@@ -4,9 +4,11 @@ import { PluginsManager } from "@/components/plugins-manager";
 import { TerminalConsole } from "@/components/terminal-console";
 import { type TelemetrySample } from "@/components/telemetry-charts";
 import {
+  AccountPreviewTab,
   ActivityTab,
   AddServerPanel,
   BackupsTab,
+  DatabasesPreviewTab,
   FilesTab,
   HomeServersView,
   NetworkTab,
@@ -145,10 +147,10 @@ const sampleStartup: StartupData = {
 };
 
 const sampleActivity: ActivityItem[] = [
-  { attributes: { event: "server:task.create", ip: "104.22.224.68", timestamp: "2026-12-07T05:10:00Z" } },
-  { attributes: { event: "server:console.command", ip: "27.107.94.38", timestamp: "2026-12-07T04:50:00Z" } },
-  { attributes: { event: "server:power.start", ip: "27.107.94.38", timestamp: "2026-12-07T04:15:00Z" } },
-  { attributes: { event: "server:file.rename", ip: "172.70.208.23", timestamp: "2026-12-07T04:12:00Z" } },
+  { attributes: { event: "server:backup.complete", ip: "104.22.224.68", timestamp: "2026-12-07T05:10:00Z", relationships: { actor: { attributes: { username: "scheduler" } } } } },
+  { attributes: { event: "server:console.command", ip: "27.107.94.38", timestamp: "2026-12-07T04:50:00Z", relationships: { actor: { attributes: { username: "griffin" } } } } },
+  { attributes: { event: "server:power.start", ip: "27.107.94.38", timestamp: "2026-12-07T04:15:00Z", relationships: { actor: { attributes: { username: "griffin" } } } } },
+  { attributes: { event: "server:file.chmod", ip: "172.70.208.23", timestamp: "2026-12-07T04:12:00Z", relationships: { actor: { attributes: { username: "griffin" } } } } },
 ];
 
 export default async function PreviewPage({
@@ -164,11 +166,13 @@ export default async function PreviewPage({
     "files",
     "plugins",
     "schedules",
+    "databases",
     "users",
     "backups",
     "network",
     "startup",
     "settings",
+    "account",
     "activity",
     "add",
   ];
@@ -302,6 +306,7 @@ export default async function PreviewPage({
         />
       )}
       {activeTab === "schedules" && <SchedulesTab schedules={sampleSchedules} providerUrl={sampleServer.panel} />}
+      {activeTab === "databases" && <DatabasesPreviewTab />}
       {activeTab === "users" && <UsersTab serverId="cloudsmp" isPreview />}
       {activeTab === "backups" && <BackupsTab serverId="cloudsmp" items={sampleBackups} schedules={sampleSchedules} canCreate isPreview />}
       {activeTab === "network" && (
@@ -311,6 +316,7 @@ export default async function PreviewPage({
       {activeTab === "settings" && (
         <SettingsTab server={sampleServer} meta={sampleMeta} providerUrl={sampleServer.panel} isPreview />
       )}
+      {activeTab === "account" && <AccountPreviewTab />}
       {activeTab === "activity" && <ActivityTab items={sampleActivity} />}
       {activeTab === "add" && <AddServerPanel isPreview />}
     </PanelShell>
