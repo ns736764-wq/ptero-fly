@@ -1,3 +1,4 @@
+import nextDynamic from "next/dynamic";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import {
@@ -12,18 +13,28 @@ import {
   Terminal,
 } from "lucide-react";
 import { AuthCard } from "@/components/auth-card";
-import { MfaChallengeCard, WorkspaceAuthenticatorButton } from "@/components/mfa-security";
 import { PanelShell, type NavItem, type NavTabId } from "@/components/panel-shell";
 import { type SafeServer } from "@/components/ptero-tabs";
 import { ClearWorkspaceCache } from "@/components/clear-workspace-cache";
-import { PteroWorkspace } from "@/components/ptero-workspace";
 import { Badge } from "@/components/ui";
-import {
-  AddServerPanel,
-  SystemStatusPanel,
-} from "@/components/workspace-views";
 import { loadWorkspace, type Server } from "@/lib/hosting";
 import { type Role } from "@/lib/permissions";
+
+const MfaChallengeCard = nextDynamic(() =>
+  import("@/components/mfa-security").then((m) => m.MfaChallengeCard)
+);
+const WorkspaceAuthenticatorButton = nextDynamic(() =>
+  import("@/components/mfa-security").then((m) => m.WorkspaceAuthenticatorButton)
+);
+const PteroWorkspace = nextDynamic(() =>
+  import("@/components/ptero-workspace").then((m) => m.PteroWorkspace)
+);
+const AddServerPanel = nextDynamic(() =>
+  import("@/components/workspace-views").then((m) => m.AddServerPanel)
+);
+const SystemStatusPanel = nextDynamic(() =>
+  import("@/components/workspace-views").then((m) => m.SystemStatusPanel)
+);
 
 export const dynamic = "force-dynamic";
 
