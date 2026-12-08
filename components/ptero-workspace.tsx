@@ -15,7 +15,6 @@ import {
   Database,
   Fingerprint,
   Folder,
-  Gamepad2,
   Globe,
   HardDrive,
   Home,
@@ -51,6 +50,7 @@ import { CopyButton } from "./copy-button";
 import { type PlayersSnapshot, type WorldSettingsData } from "./minecraft-tools-tabs";
 import { WorkspaceAuthenticatorButton } from "./mfa-security";
 import { type NavTabId } from "./panel-shell";
+import { SkyPanelLogo } from "./sky-panel-logo";
 import type { SafeServer } from "./ptero-tabs";
 import type { TelemetrySample } from "./telemetry-charts";
 import { Badge, Button, Panel } from "./ui";
@@ -928,7 +928,7 @@ export function PteroWorkspace({
       >
         <div className="flex h-14 w-60 items-center gap-2.5 border-b border-[#1f2436] px-4">
           <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-orange-500/40 bg-orange-500/15 text-orange-300">
-            <Gamepad2 className="h-4 w-4" aria-hidden="true" />
+            <SkyPanelLogo className="h-4 w-4" />
           </span>
           <div className="min-w-0">
             <span className="block truncate text-sm font-bold tracking-wide text-white">SKY-PANEL</span>
@@ -1003,7 +1003,7 @@ export function PteroWorkspace({
                 sidebarOpen ? "lg:hidden" : ""
               }`}
             >
-              <Gamepad2 className="h-4 w-4" aria-hidden="true" />
+              <SkyPanelLogo className="h-4 w-4" />
             </span>
             {sidebarOpen ? (
               <>

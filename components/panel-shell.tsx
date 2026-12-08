@@ -7,7 +7,6 @@ import {
   Database,
   ExternalLink,
   Folder,
-  Gamepad2,
   Globe,
   Home,
   Image as ImageIcon,
@@ -28,6 +27,7 @@ import {
 import { logout } from "@/app/actions";
 import type { Role } from "@/lib/permissions";
 import { Badge, Button } from "./ui";
+import { SkyPanelLogo } from "./sky-panel-logo";
 
 export type NavTabId =
   | "home"
@@ -109,7 +109,7 @@ export function PanelShell({
       <aside className="hidden w-60 shrink-0 flex-col border-r border-[#1f2436] bg-[#06070b]/95 backdrop-blur-md lg:flex">
         <div className="flex h-14 items-center gap-2.5 border-b border-[#1f2436] px-4">
           <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-orange-500/40 bg-orange-500/15 text-orange-300">
-            <Gamepad2 className="h-4 w-4" aria-hidden="true" />
+            <SkyPanelLogo className="h-4 w-4" />
           </span>
           <div className="min-w-0">
             <span className="block truncate text-sm font-bold tracking-wide text-white">{brandTitle}</span>
@@ -186,7 +186,7 @@ export function PanelShell({
         <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-[#1f2436] bg-[#07080d]/85 px-4 backdrop-blur-md sm:px-6">
           <div className="flex min-w-0 items-center gap-2.5">
             <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-orange-500/40 bg-orange-500/15 text-orange-300 lg:hidden">
-              <Gamepad2 className="h-4 w-4" aria-hidden="true" />
+              <SkyPanelLogo className="h-4 w-4" />
             </span>
             <span className="text-xs font-bold uppercase tracking-wider text-slate-300 lg:hidden">{brandTitle}</span>
             {serverName && (

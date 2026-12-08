@@ -5,7 +5,6 @@ import {
   Archive,
   CheckCircle2,
   Eye,
-  Gamepad2,
   KeyRound,
   Lock,
   Package,
@@ -16,6 +15,7 @@ import { AuthCard } from "@/components/auth-card";
 import { PanelShell, type NavItem, type NavTabId } from "@/components/panel-shell";
 import { type SafeServer } from "@/components/ptero-tabs";
 import { ClearWorkspaceCache } from "@/components/clear-workspace-cache";
+import { SkyPanelLogo } from "@/components/sky-panel-logo";
 import { Badge } from "@/components/ui";
 import { loadWorkspace, type Server } from "@/lib/hosting";
 import { type Role } from "@/lib/permissions";
@@ -109,7 +109,7 @@ export default async function Home({
           <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
             <Link href="/" className="inline-flex items-center gap-2.5">
               <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-orange-500/40 bg-orange-500/15 text-orange-300">
-                <Gamepad2 className="h-4 w-4" aria-hidden="true" />
+                <SkyPanelLogo className="h-4 w-4" />
               </span>
               <span className="text-sm font-bold tracking-wide text-white">SKY-PANEL</span>
             </Link>
@@ -143,7 +143,7 @@ export default async function Home({
           <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
             <Link href="/" className="inline-flex items-center gap-2.5">
               <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-orange-500/40 bg-orange-500/15 text-orange-300">
-                <Gamepad2 className="h-4 w-4" aria-hidden="true" />
+                <SkyPanelLogo className="h-4 w-4" />
               </span>
               <span className="text-sm font-bold tracking-wide text-white">SKY-PANEL</span>
             </Link>

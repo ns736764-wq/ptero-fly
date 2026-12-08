@@ -21,7 +21,7 @@ export const metadata: Metadata = {
   title: "Sky-Panel — Minecraft Server Control",
   description:
     "High-speed Pterodactyl Minecraft server control workspace with live WebSocket console, telemetry, files (chmod & URL pull), Modrinth/Hangar/CurseForge plugins, automated schedule backups with progress rings, MySQL databases, and account 2FA/SSH keys.",
-  icons: { icon: "/favicon.svg" },
+  icons: { icon: [{ url: "/favicon.svg?v=2", type: "image/svg+xml" }] },
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
