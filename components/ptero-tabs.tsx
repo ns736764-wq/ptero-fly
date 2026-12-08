@@ -891,6 +891,9 @@ export function InteractiveBackupsTab({
   diskBytes,
   loading,
   canCreate,
+  canDelete = false,
+  canRestore = false,
+  canLock = false,
   onRefresh,
   onPost,
   onOpenSchedules,
@@ -902,6 +905,9 @@ export function InteractiveBackupsTab({
   diskBytes?: number | null;
   loading: boolean;
   canCreate: boolean;
+  canDelete?: boolean;
+  canRestore?: boolean;
+  canLock?: boolean;
   onRefresh: () => void;
   onPost: PanelPostFn;
   onOpenSchedules?: () => void;
@@ -1376,7 +1382,7 @@ export function InteractiveBackupsTab({
                         <span>Download</span>
                       </Button>
                     )}
-                    {a.uuid && canCreate && a.is_successful && (
+                    {a.uuid && canRestore && a.is_successful && (
                       <Button
                         type="button"
                         variant="default"
@@ -1391,7 +1397,7 @@ export function InteractiveBackupsTab({
                         <span>Restore</span>
                       </Button>
                     )}
-                    {a.uuid && canCreate && (
+                    {a.uuid && canLock && (
                       <Button
                         type="button"
                         variant="ghost"
@@ -1408,7 +1414,7 @@ export function InteractiveBackupsTab({
                         )}
                       </Button>
                     )}
-                    {a.uuid && canCreate && (
+                    {a.uuid && canDelete && (
                       isDeleting ? (
                         <div className="flex items-center gap-1">
                           <Button type="button" variant="danger" size="sm" disabled={busy} onClick={() => void handleDelete(a.uuid!)}>
@@ -3106,6 +3112,7 @@ export function InteractiveDatabasesTab({
   canManage,
   onRefresh,
   onPost,
+  onRevealPassword,
 }: {
   databases: DatabaseItem[] | null;
   databaseLimit?: number | null;
@@ -3113,12 +3120,15 @@ export function InteractiveDatabasesTab({
   canManage: boolean;
   onRefresh: () => void;
   onPost: PanelPostFn;
+  onRevealPassword?: (databaseId: string) => Promise<string | null>;
 }) {
   const [showCreate, setShowCreate] = useState(false);
   const [dbName, setDbName] = useState("");
   const [remote, setRemote] = useState("%");
   const [busy, setBusy] = useState(false);
   const [revealedIds, setRevealedIds] = useState<string[]>([]);
+  const [revealedPasswords, setRevealedPasswords] = useState<Record<string, string>>({});
+  const [revealingId, setRevealingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ text: string; tone: "ok" | "err" } | null>(null);
   const dbQuotaBlocked =
@@ -3278,7 +3288,7 @@ export function InteractiveDatabasesTab({
         <div className="space-y-2.5">
           {databases.map(({ attributes: db }) => {
             const endpoint = `${db.host.address}:${db.host.port}`;
-            const password = db.relationships?.password?.attributes?.password || "";
+            const password = revealedPasswords[db.id] || db.relationships?.password?.attributes?.password || "";
             const shown = revealedIds.includes(db.id);
             const deleting = confirmDeleteId === db.id;
             return (
@@ -3299,24 +3309,33 @@ export function InteractiveDatabasesTab({
                   <div className="flex flex-wrap items-center gap-2">
                     <CopyButton value={endpoint} label={`endpoint ${endpoint}`} compact />
                     <CopyButton value={db.username} label={`username ${db.username}`} compact />
-                    {password && (
-                      <>
-                        <Button
-                          type="button"
-                          variant="default"
-                          size="sm"
-                          onClick={() =>
-                            setRevealedIds((prev) =>
-                              prev.includes(db.id) ? prev.filter((x) => x !== db.id) : [...prev, db.id]
-                            )
+                    {canManage && (
+                      <Button
+                        type="button"
+                        variant="default"
+                        size="sm"
+                        disabled={revealingId === db.id}
+                        onClick={async () => {
+                          if (shown) {
+                            setRevealedIds((prev) => prev.filter((x) => x !== db.id));
+                            return;
                           }
-                        >
-                          {shown ? <EyeOff className="h-3.5 w-3.5" aria-hidden="true" /> : <Eye className="h-3.5 w-3.5" aria-hidden="true" />}
-                          <span>{shown ? "Hide" : "Password"}</span>
-                        </Button>
-                        <CopyButton value={password} label="database password" compact />
-                      </>
+                          if (!password && onRevealPassword) {
+                            setRevealingId(db.id);
+                            const fetched = await onRevealPassword(db.id);
+                            setRevealingId(null);
+                            if (fetched) {
+                              setRevealedPasswords((prev) => ({ ...prev, [db.id]: fetched }));
+                            }
+                          }
+                          setRevealedIds((prev) => (prev.includes(db.id) ? prev : [...prev, db.id]));
+                        }}
+                      >
+                        {shown ? <EyeOff className="h-3.5 w-3.5" aria-hidden="true" /> : <Eye className="h-3.5 w-3.5" aria-hidden="true" />}
+                        <span>{revealingId === db.id ? "Loading…" : shown ? "Hide" : "Password"}</span>
+                      </Button>
                     )}
+                    {password && <CopyButton value={password} label="database password" compact />}
                     {canManage && (
                       <>
                         <Button type="button" variant="default" size="sm" disabled={busy} onClick={() => void handleRotate(db.id, db.name)}>

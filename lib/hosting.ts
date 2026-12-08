@@ -3,7 +3,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:
 import { panelFetch, validatePanelUrl, validateRemoteHttpsUrl } from "./panel-network";
 import { decryptToken } from "./token-storage";
 import { cookies } from "next/headers";
-import { createClient } from "./supabase/server";
+import { createClient, createServiceClient } from "./supabase/server";
 import { rolePermissions, type Role, type Permission } from "./permissions";
 
 export type Server = {
@@ -158,59 +158,107 @@ export function invalidateServerCache(userId: string, serverId?: string) {
   }
 }
 
-async function resolveUser(db: Awaited<ReturnType<typeof createClient>>): Promise<{ id: string; email?: string } | null> {
+type VerifiedUser = {
+  id: string;
+  email?: string;
+  factors?: Array<{ status?: string }>;
+};
+
+async function resolveVerifiedUser(db: Awaited<ReturnType<typeof createClient>>): Promise<VerifiedUser | null> {
+  const { data, error } = await db.auth.getUser();
+  const user = data?.user;
+  if (error || !user || typeof user.id !== "string" || !user.id) {
+    return null;
+  }
+  return {
+    id: user.id,
+    email: typeof user.email === "string" ? user.email : undefined,
+    factors: Array.isArray((user as { factors?: unknown }).factors)
+      ? ((user as { factors: Array<{ status?: string }> }).factors)
+      : undefined,
+  };
+}
+
+async function verifyMfaAssurance(
+  db: Awaited<ReturnType<typeof createClient>>,
+  user: VerifiedUser
+): Promise<"ok" | "mfa_required" | "error"> {
+  let hasVerifiedFactor: boolean;
+
+  if (Array.isArray(user.factors)) {
+    hasVerifiedFactor = user.factors.some((f) => f?.status === "verified");
+  } else if (db.auth.mfa && typeof db.auth.mfa.listFactors === "function") {
+    try {
+      const { data, error } = await db.auth.mfa.listFactors();
+      if (error || !data) return "error";
+      const allFactors = [...(data.all || []), ...(data.totp || []), ...(data.phone || [])];
+      hasVerifiedFactor = allFactors.some((f) => f?.status === "verified");
+    } catch {
+      return "error";
+    }
+  } else {
+    return "error";
+  }
+
+  if (!hasVerifiedFactor) {
+    return "ok";
+  }
+
   if (typeof db.auth.getClaims === "function") {
     try {
       const { data, error } = await db.auth.getClaims();
-      const claims = data?.claims;
-      if (!error && claims && typeof claims.sub === "string" && claims.sub) {
-        return {
-          id: claims.sub,
-          email: typeof claims.email === "string" ? claims.email : undefined,
-        };
-      }
+      const claims = data?.claims as { aal?: unknown } | undefined;
+      if (error || !claims) return "error";
+      return claims.aal === "aal2" ? "ok" : "mfa_required";
     } catch {
-      // Fallback to getUser below
+      return "error";
     }
   }
-  const { data: { user } } = await db.auth.getUser();
-  return user ? { id: user.id, email: user.email } : null;
+
+  return "error";
+}
+
+export async function requireVerifiedMfaUser(
+  existingDb?: Awaited<ReturnType<typeof createClient>>
+): Promise<VerifiedUser> {
+  const db = existingDb ?? (await createClient());
+  const user = await resolveVerifiedUser(db);
+  if (!user) throw Error("Not authenticated");
+  const assurance = await verifyMfaAssurance(db, user);
+  if (assurance !== "ok") throw Error("MFA verification required");
+  return user;
 }
 
 export async function memberships() {
   const db = await createClient();
-  const user = await resolveUser(db);
+  const user = await resolveVerifiedUser(db);
   if (!user) return { user: null, rows: [] };
+  if ((await verifyMfaAssurance(db, user)) !== "ok") {
+    return { user: { id: user.id, email: user.email }, rows: [] };
+  }
   const { data, error } = await db.from("server_members").select("server_id,role").eq("user_id", user.id);
   if (error) throw Error("Membership service unavailable");
-  return { user, rows: data as { server_id: string; role: Role }[] };
-}
-
-async function requiresMfaChallenge(db: Awaited<ReturnType<typeof createClient>>): Promise<boolean> {
-  if (!db.auth.mfa || typeof db.auth.mfa.getAuthenticatorAssuranceLevel !== "function") {
-    return false;
-  }
-  try {
-    const { data } = await db.auth.mfa.getAuthenticatorAssuranceLevel();
-    return Boolean(data && data.nextLevel === "aal2" && data.currentLevel !== "aal2");
-  } catch {
-    return false;
-  }
+  return { user: { id: user.id, email: user.email }, rows: data as { server_id: string; role: Role }[] };
 }
 
 export async function loadWorkspace() {
   const db = await createClient();
-  const user = await resolveUser(db);
+  const user = await resolveVerifiedUser(db);
   if (!user) {
     return { user: null, mfaRequired: false, servers: {} as Record<string, Server>, rows: [] as { server_id: string; role: Role }[] };
   }
-  if (await requiresMfaChallenge(db)) {
-    return { user, mfaRequired: true, servers: {} as Record<string, Server>, rows: [] as { server_id: string; role: Role }[] };
+  const assurance = await verifyMfaAssurance(db, user);
+  if (assurance === "mfa_required") {
+    return { user: { id: user.id, email: user.email }, mfaRequired: true, servers: {} as Record<string, Server>, rows: [] as { server_id: string; role: Role }[] };
+  }
+  if (assurance !== "ok") {
+    throw Error("Authentication assurance unavailable");
   }
 
+  const connectedDb = (typeof createServiceClient === "function" ? createServiceClient() : null) ?? db;
   const [membersRes, connectedRes] = await Promise.all([
     db.from("server_members").select("server_id,role").eq("user_id", user.id),
-    db
+    connectedDb
       .from("connected_servers")
       .select("id,name,panel,identifier,token,address,plan,renewal,version,sftp")
       .eq("user_id", user.id),
@@ -247,14 +295,14 @@ export async function loadWorkspace() {
     }
   }
 
-  return { user, mfaRequired: false, servers, rows };
+  return { user: { id: user.id, email: user.email }, mfaRequired: false, servers, rows };
 }
 
 export async function access(id: string, required: Permission, { fresh = false } = {}) {
   const db = await createClient();
-  const user = await resolveUser(db);
+  const user = await resolveVerifiedUser(db);
   if (!user) throw Error("Access denied");
-  if (await requiresMfaChallenge(db)) throw Error("Access denied");
+  if ((await verifyMfaAssurance(db, user)) !== "ok") throw Error("Access denied");
 
   const cacheKey = `${user.id}:${id}`;
   if (!fresh) {
@@ -271,9 +319,10 @@ export async function access(id: string, required: Permission, { fresh = false }
     }
   }
 
+  const connectedDb = (typeof createServiceClient === "function" ? createServiceClient() : null) ?? db;
   const [membersRes, connectedRes] = await Promise.all([
     db.from("server_members").select("server_id,role").eq("user_id", user.id),
-    db
+    connectedDb
       .from("connected_servers")
       .select("id,name,panel,identifier,token,address,plan,renewal,version,sftp")
       .eq("user_id", user.id),

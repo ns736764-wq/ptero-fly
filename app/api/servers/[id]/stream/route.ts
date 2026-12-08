@@ -20,7 +20,7 @@ export async function GET(
 
   let server;
   try {
-    const res = await access(id, "console.view");
+    const res = await access(id, "console.view", { fresh: true });
     server = res.server;
     if (!server.token) return new Response("Provider-only server", { status: 404 });
   } catch {
@@ -38,6 +38,7 @@ export async function GET(
       let wingsSocket: WebSocket | null = null;
       let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
       let keepAliveTimer: ReturnType<typeof setInterval> | null = null;
+      let accessCheckTimer: ReturnType<typeof setInterval> | null = null;
 
       const send = (payload: Record<string, unknown>) => {
         if (closed) return;
@@ -55,6 +56,7 @@ export async function GET(
         clearTimeout(authTimeout);
         if (fallbackTimer) clearTimeout(fallbackTimer);
         if (keepAliveTimer) clearInterval(keepAliveTimer);
+        if (accessCheckTimer) clearInterval(accessCheckTimer);
         if (wingsSocket && wingsSocket.readyState <= WebSocket.OPEN) {
           try {
             wingsSocket.close();
@@ -78,6 +80,16 @@ export async function GET(
           }
         }
       }, 15000);
+
+      accessCheckTimer = setInterval(() => {
+        if (closed) return;
+        void access(id, "console.view", { fresh: true }).catch(() => {
+          if (!closed) {
+            send({ type: "error", message: "Access revoked" });
+            cleanup();
+          }
+        });
+      }, 30000);
 
       const startFastPollFallback = async () => {
         if (closed || polling) return;

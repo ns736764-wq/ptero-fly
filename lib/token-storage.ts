@@ -23,7 +23,6 @@ export function encryptToken(token: string, owner: TokenOwner) {
 }
 
 export function decryptToken(value: string, owner: TokenOwner): string {
-  if (value.startsWith("ptlc_") || value.startsWith("ptla_")) return value;
   const [version, nonce, tag, data, ...extra] = value.split(".");
   if (version !== "v1" || !nonce || !tag || !data || extra.length) throw Error("Invalid stored token");
   const decipher = createDecipheriv("aes-256-gcm", tokenKey(), Buffer.from(nonce, "base64url"), { authTagLength: 16 });

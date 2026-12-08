@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { publicLookup, validatePanelUrl } from "./panel-network";
+import { publicLookup, readLimitedBody, ResponseTooLargeError, validatePanelUrl, validateWingsSocketUrl } from "./panel-network";
 
 vi.mock("server-only", () => ({}));
 const { lookup } = vi.hoisted(() => ({ lookup: vi.fn() }));
@@ -22,4 +22,29 @@ it("rejects the complete DNS answer if any address is private", async () => {
     publicLookup("panel.example", { all: true }, (error, addresses) => error ? reject(error) : resolve(addresses));
   });
   await expect(result).rejects.toThrow("Invalid hosting configuration");
+});
+
+it("enforces streaming byte limits in readLimitedBody", async () => {
+  const oversizedHeader = new Response("ok", { headers: { "content-length": "9999" } });
+  await expect(readLimitedBody(oversizedHeader, 100)).rejects.toThrow(ResponseTooLargeError);
+
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new Uint8Array(60));
+      controller.enqueue(new Uint8Array(60));
+      controller.close();
+    },
+  });
+  const oversizedStream = new Response(stream);
+  await expect(readLimitedBody(oversizedStream, 100)).rejects.toThrow(ResponseTooLargeError);
+
+  const okStream = new Response("hello");
+  const buf = await readLimitedBody(okStream, 100);
+  expect(buf.toString("utf8")).toBe("hello");
+});
+
+it("requires wss:// for Wings WebSocket URLs", () => {
+  expect(() => validateWingsSocketUrl("ws://wings.example/ws")).toThrow("Invalid Wings URL");
+  expect(() => validateWingsSocketUrl("wss://127.0.0.1/ws")).toThrow("Invalid hosting configuration");
+  expect(validateWingsSocketUrl("wss://wings.example/ws")).toBe("wss://wings.example/ws");
 });

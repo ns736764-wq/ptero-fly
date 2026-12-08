@@ -2,22 +2,33 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { GET as stream } from "./route";
 import { GET as credentials } from "../websocket/route";
 
+vi.mock("server-only", () => ({}));
 const mocks = vi.hoisted(() => ({
   access: vi.fn(), clientApi: vi.fn(), timedClientGet: vi.fn(), wingsWebSocket: vi.fn(),
 }));
 vi.mock("@/lib/hosting", () => mocks);
-vi.mock("@/lib/panel-network", () => ({ wingsWebSocket: mocks.wingsWebSocket }));
+vi.mock("@/lib/panel-network", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/panel-network")>();
+  return { ...actual, wingsWebSocket: mocks.wingsWebSocket };
+});
 
 const context = { params: Promise.resolve({ id: "sample" }) };
 const server = { token: "ptlc_sample", panel: "https://panel.example" };
 beforeEach(() => vi.resetAllMocks());
 
-it("requires current console-send permission before issuing a Wings credential", async () => {
+it("requires owner (users.manage) permission before issuing a Wings credential", async () => {
   mocks.access.mockRejectedValue(new Error("Access denied"));
   const response = await credentials(new Request("https://app.example"), context);
-  expect(mocks.access).toHaveBeenCalledWith("sample", "console.send", { fresh: true });
+  expect(mocks.access).toHaveBeenCalledWith("sample", "users.manage", { fresh: true });
   expect(response.status).toBe(403);
   expect(mocks.clientApi).not.toHaveBeenCalled();
+});
+
+it("rejects unencrypted ws:// Wings socket URLs before returning a token", async () => {
+  mocks.access.mockResolvedValue({ server, role: "owner", userId: "customer" });
+  mocks.clientApi.mockResolvedValue({ data: { socket: "ws://wings.example/ws", token: "private-jwt" } });
+  const response = await credentials(new Request("https://app.example"), context);
+  expect(response.status).toBe(502);
 });
 
 it("streams console lines to viewers and ends the SSE response for reconnection on a Wings drop", async () => {

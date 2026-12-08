@@ -17,9 +17,11 @@ it("encrypts tokens with a fresh nonce and authenticates their destination", () 
   expect(() => decryptToken(encrypted, owner)).toThrow();
 });
 
-it("reads legacy credentials and refuses new plaintext writes without a storage key", () => {
+it("rejects plaintext credentials and refuses new plaintext writes without a storage key", () => {
   vi.stubEnv("PTERO_TOKEN_SECRET", "");
-  for (const token of ["ptlc_example", "ptla_example"]) expect(decryptToken(token, owner)).toBe(token);
+  for (const token of ["ptlc_example", "ptla_example"]) {
+    expect(() => decryptToken(token, owner)).toThrow("Invalid stored token");
+  }
   expect(() => encryptToken("ptlc_example", owner)).toThrow("Token encryption key unavailable");
   expect(() => decryptToken("v1.invalid", owner)).toThrow();
 });

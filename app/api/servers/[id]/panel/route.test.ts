@@ -1,13 +1,26 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { GET, POST } from "./route";
 
+vi.mock("server-only", () => ({}));
 const hosting = vi.hoisted(() => ({
   access: vi.fn(), clientApi: vi.fn(), clientApiText: vi.fn(), clientApiRequest: vi.fn(),
   clientAccountApiRequest: vi.fn(), validateRemoteHttpsUrl: vi.fn((u: string) => u),
   timedClientGet: vi.fn(), readLatestConsoleLogs: vi.fn(), sealAccessCookie: vi.fn(),
   accessCookieName: vi.fn(),
 }));
+const network = vi.hoisted(() => ({
+  remoteHttpsFetch: vi.fn(),
+  readLimitedBody: vi.fn(),
+}));
 vi.mock("@/lib/hosting", () => hosting);
+vi.mock("@/lib/panel-network", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/panel-network")>();
+  return {
+    ...actual,
+    remoteHttpsFetch: network.remoteHttpsFetch,
+    readLimitedBody: network.readLimitedBody,
+  };
+});
 const context = { params: Promise.resolve({ id: "test" }) };
 const url = "https://app.example/api/servers/test/panel";
 
@@ -131,7 +144,7 @@ it("validates chmodFiles octal modes and forwards valid payload", async () => {
 });
 
 it("validates pullFile URLs and supports SSH key add/remove under account ops", async () => {
-  hosting.access.mockResolvedValue({ server: { token: "test" }, role: "owner", userId: "customer" });
+  hosting.access.mockResolvedValue({ server: { token: "test", source: "connected" }, role: "owner", userId: "customer" });
   hosting.validateRemoteHttpsUrl.mockImplementationOnce(() => {
     throw new Error("Blocked");
   });
@@ -174,7 +187,7 @@ it("validates pullFile URLs and supports SSH key add/remove under account ops", 
 });
 
 it("disallows API key creation/deletion on Sky-Panel and supports 2FA + SSH fallbacks", async () => {
-  hosting.access.mockResolvedValue({ server: { token: "test" }, role: "owner", userId: "customer" });
+  hosting.access.mockResolvedValue({ server: { token: "test", source: "connected" }, role: "owner", userId: "customer" });
 
   for (const op of ["createApiKey", "deleteApiKey"]) {
     const res = await POST(new Request(url, { method: "POST", body: JSON.stringify({ op }) }), context);
@@ -275,7 +288,7 @@ it("handles playerCommand, saveMotd, uploadServerIcon, and installServerJar", as
   goodPng.writeUInt32BE(64, 16);
   goodPng.writeUInt32BE(64, 20);
   hosting.clientApi.mockResolvedValueOnce({ attributes: { url: "https://node.example/upload/token" } });
-  const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response("ok", { status: 200 }));
+  network.remoteHttpsFetch.mockResolvedValueOnce(new Response("ok", { status: 200 }));
   const okIconRes = await POST(
     new Request(url, {
       method: "POST",
@@ -284,11 +297,10 @@ it("handles playerCommand, saveMotd, uploadServerIcon, and installServerJar", as
     context
   );
   expect(okIconRes.status).toBe(200);
-  expect(fetchSpy).toHaveBeenCalledWith(
+  expect(network.remoteHttpsFetch).toHaveBeenCalledWith(
     "https://node.example/upload/token?directory=%2F",
     expect.objectContaining({ method: "POST" })
   );
-  fetchSpy.mockRestore();
 
   // installServerJar pulls jar into /server.jar
   hosting.clientApiRequest.mockResolvedValueOnce(null);
@@ -317,5 +329,145 @@ it("handles playerCommand, saveMotd, uploadServerIcon, and installServerJar", as
     },
     "application/json",
     30000
+  );
+});
+
+it("separates destructive backup permissions from operator creation", async () => {
+  for (const [op, perm] of [
+    ["deleteBackup", "backups.delete"],
+    ["restoreBackup", "backups.restore"],
+    ["toggleBackupLock", "backups.lock"],
+  ] as const) {
+    hosting.clientApiRequest.mockClear();
+    hosting.access.mockRejectedValueOnce(new Error("Access denied"));
+    const denied = await POST(
+      new Request(url, { method: "POST", body: JSON.stringify({ op, uuid: "b-1" }) }),
+      context
+    );
+    expect(denied.status).toBe(403);
+    expect(hosting.access).toHaveBeenCalledWith("test", perm, { fresh: true });
+    expect(hosting.clientApiRequest).not.toHaveBeenCalled();
+
+    hosting.access.mockResolvedValueOnce({ server: { token: "test" }, role: "owner", userId: "customer" });
+    hosting.clientApiRequest.mockResolvedValueOnce({ ok: true });
+    const allowed = await POST(
+      new Request(url, { method: "POST", body: JSON.stringify({ op, uuid: "b-1" }) }),
+      context
+    );
+    expect(allowed.status).toBe(200);
+  }
+});
+
+it("omits database passwords from list views and reveals them only on demand", async () => {
+  hosting.access.mockResolvedValue({ server: { token: "test" }, role: "owner", userId: "customer" });
+  hosting.clientApi.mockResolvedValueOnce({
+    data: [{ attributes: { id: "db-1", name: "main", relationships: { password: { attributes: { password: "secret" } } } } }],
+  });
+
+  const listRes = await GET(new Request(url + "?view=databases"), context);
+  expect(listRes.status).toBe(200);
+  expect(hosting.clientApi).toHaveBeenCalledWith(expect.anything(), "/databases");
+  const listJson = (await listRes.json()) as { databases: Array<{ attributes: { relationships?: Record<string, unknown> } }> };
+  expect(listJson.databases[0].attributes.relationships?.password).toBeUndefined();
+
+  hosting.clientApi.mockResolvedValueOnce({
+    data: [{ attributes: { id: "db-1", relationships: { password: { attributes: { password: "secret" } } } } }],
+  });
+  const revealRes = await GET(new Request(url + "?view=databasePassword&databaseId=db-1"), context);
+  expect(revealRes.status).toBe(200);
+  expect(await revealRes.json()).toEqual({ databaseId: "db-1", password: "secret" });
+});
+
+it("strips startup variables, actor emails, and IPs from viewer responses", async () => {
+  hosting.access.mockResolvedValue({ server: { token: "test" }, role: "viewer", userId: "customer" });
+  hosting.timedClientGet.mockResolvedValue({
+    data: {
+      attributes: {
+        name: "Survival",
+        invocation: "java -jar server.jar",
+        relationships: { variables: { data: [{ attributes: { env_variable: "SECRET" } }] }, allocations: { data: [] } },
+      },
+    },
+    latencyMs: 5,
+  });
+  const overviewRes = await GET(new Request(url + "?view=overview"), context);
+  const overviewJson = (await overviewRes.json()) as { meta: { attributes: Record<string, unknown> } };
+  expect(overviewJson.meta.attributes.invocation).toBeUndefined();
+  expect((overviewJson.meta.attributes.relationships as Record<string, unknown>).variables).toBeUndefined();
+
+  hosting.clientApi.mockResolvedValueOnce({
+    data: [
+      {
+        attributes: {
+          event: "server:power.start",
+          ip: "203.0.113.5",
+          relationships: { actor: { attributes: { username: "admin", email: "admin@example.com" } } },
+        },
+      },
+    ],
+  });
+  const activityRes = await GET(new Request(url + "?view=activity"), context);
+  const activityJson = (await activityRes.json()) as {
+    items: Array<{ attributes: { ip?: string; relationships: { actor: { attributes: { email?: string; username?: string } } } } }>;
+  };
+  expect(activityJson.items[0].attributes.ip).toBeUndefined();
+  expect(activityJson.items[0].attributes.relationships.actor.attributes.email).toBeUndefined();
+  expect(activityJson.items[0].attributes.relationships.actor.attributes.username).toBe("admin");
+});
+
+it("restricts account-wide views and mutations to connected panels", async () => {
+  hosting.access.mockResolvedValue({ server: { token: "test", source: "env" }, role: "owner", userId: "customer" });
+  const envAccount = await GET(new Request(url + "?view=account"), context);
+  expect(envAccount.status).toBe(403);
+
+  const envSsh = await POST(
+    new Request(url, { method: "POST", body: JSON.stringify({ op: "addSshKey", name: "k", public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAtest" }) }),
+    context
+  );
+  expect(envSsh.status).toBe(403);
+  expect(hosting.clientAccountApiRequest).not.toHaveBeenCalled();
+
+  hosting.access.mockResolvedValue({ server: { token: "test", source: "connected" }, role: "owner", userId: "customer" });
+  hosting.clientAccountApiRequest
+    .mockResolvedValueOnce({ attributes: { email: "owner@example.com" } })
+    .mockResolvedValueOnce({ data: [] })
+    .mockResolvedValueOnce({ data: [] });
+  const connectedAccount = await GET(new Request(url + "?view=account"), context);
+  expect(connectedAccount.status).toBe(200);
+});
+
+it("routes icon download, remote image import, and icon upload through remoteHttpsFetch", async () => {
+  hosting.access.mockResolvedValue({ server: { token: "test" }, role: "owner", userId: "customer" });
+
+  hosting.clientApi.mockResolvedValueOnce({ attributes: { url: "https://wings.example/dl" } });
+  network.remoteHttpsFetch.mockResolvedValueOnce(new Response("png", { status: 200 }));
+  network.readLimitedBody.mockResolvedValueOnce(Buffer.from("png-bytes"));
+  const iconRes = await GET(new Request(url + "?view=serverIconImage"), context);
+  expect(iconRes.status).toBe(200);
+  expect(network.remoteHttpsFetch).toHaveBeenCalledWith("https://wings.example/dl", expect.any(Object));
+  expect(network.readLimitedBody).toHaveBeenCalled();
+
+  network.remoteHttpsFetch.mockResolvedValueOnce(
+    new Response("img", { status: 200, headers: { "content-type": "image/png" } })
+  );
+  network.readLimitedBody.mockResolvedValueOnce(Buffer.from("img-bytes"));
+  const remoteRes = await GET(new Request(url + "?view=fetchRemoteImage&imageUrl=https://cdn.example/a.png"), context);
+  expect(remoteRes.status).toBe(200);
+  expect(network.remoteHttpsFetch).toHaveBeenCalledWith("https://cdn.example/a.png", expect.any(Object));
+
+  const png = Buffer.alloc(24);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(png, 0);
+  png.writeUInt32BE(64, 16);
+  png.writeUInt32BE(64, 20);
+  hosting.clientApi.mockResolvedValueOnce({ attributes: { url: "https://wings.example/upload?token=abc" } });
+  network.remoteHttpsFetch.mockResolvedValueOnce(new Response(null, { status: 200 }));
+  const uploadRes = await POST(
+    new Request(url, { method: "POST", body: JSON.stringify({ op: "uploadServerIcon", pngBase64: png.toString("base64") }) }),
+    context
+  );
+  expect(uploadRes.status).toBe(200);
+  expect(network.remoteHttpsFetch).toHaveBeenCalledWith(
+    "https://wings.example/upload?token=abc&directory=%2F",
+    expect.objectContaining({ method: "POST" })
   );
 });

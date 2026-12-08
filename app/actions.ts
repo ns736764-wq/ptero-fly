@@ -3,7 +3,8 @@ import { cookies, headers } from "next/headers";
 import { encryptToken } from "@/lib/token-storage";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { access, accessCookieName, clientApi, discoverPterodactylServers, invalidateServerCache } from "@/lib/hosting";
+import { access, accessCookieName, clientApi, discoverPterodactylServers, invalidateServerCache, requireVerifiedMfaUser } from "@/lib/hosting";
+import { recordAuditEvent } from "@/lib/audit";
 import type { Permission } from "@/lib/permissions";
 
 async function requestOrigin(): Promise<string> {
@@ -79,9 +80,11 @@ export async function operate(form: FormData) {
   const rawTab = String(form.get("returnTab") || "terminal");
   const returnTab = allowedReturnTabs.has(rawTab) ? rawTab : "terminal";
   let success = false;
+  let actorId: string | null = null;
   try {
     if (!Object.hasOwn(actions, action)) throw Error();
-    const { server } = await access(id, actions[action], { fresh: true });
+    const { server, userId } = await access(id, actions[action], { fresh: true });
+    actorId = userId;
     if (action === "member") {
       const db = await createClient();
       const { error } = await db.rpc("set_server_member", {
@@ -101,7 +104,10 @@ export async function operate(form: FormData) {
       await clientApi(server, "/power", { signal: action });
     }
     success = true;
-  } catch {}
+    recordAuditEvent({ actorId, serverId: id, operation: `action:${action}`, outcome: "success" });
+  } catch {
+    recordAuditEvent({ actorId, serverId: id, operation: `action:${action}`, outcome: actorId ? "error" : "denied" });
+  }
   redirect(
     "/?server=" +
       encodeURIComponent(id) +
@@ -114,8 +120,14 @@ export async function operate(form: FormData) {
 
 export async function connectServer(form: FormData) {
   const db = await createClient();
-  const { data: { user } } = await db.auth.getUser();
-  if (!user) redirect("/?message=signin");
+  let user;
+  try {
+    user = await requireVerifiedMfaUser(db);
+  } catch (err) {
+    const msg = err instanceof Error && err.message === "MFA verification required" ? "mfa_required" : "signin";
+    recordAuditEvent({ actorId: null, serverId: null, operation: "connectServer", outcome: "denied" });
+    redirect(`/?message=${msg}`);
+  }
 
   let targetId = "";
   let totalCount = 0;
@@ -141,7 +153,9 @@ export async function connectServer(form: FormData) {
     );
     if (error) throw error;
     invalidateServerCache(user.id);
+    recordAuditEvent({ actorId: user.id, serverId: targetId, operation: "connectServer", outcome: "success" });
   } catch {
+    recordAuditEvent({ actorId: user.id, serverId: targetId || null, operation: "connectServer", outcome: "error" });
     redirect("/?tab=add&message=connect_failed");
   }
 
@@ -151,12 +165,24 @@ export async function connectServer(form: FormData) {
 
 export async function disconnectServer(form: FormData) {
   const db = await createClient();
-  const { data: { user } } = await db.auth.getUser();
-  if (!user) redirect("/?message=signin");
+  let user;
+  try {
+    user = await requireVerifiedMfaUser(db);
+  } catch (err) {
+    const msg = err instanceof Error && err.message === "MFA verification required" ? "mfa_required" : "signin";
+    recordAuditEvent({ actorId: null, serverId: null, operation: "disconnectServer", outcome: "denied" });
+    redirect(`/?message=${msg}`);
+  }
 
   const id = String(form.get("id") || "").trim();
   const { error } = await db.from("connected_servers").delete().eq("user_id", user.id).eq("id", id);
   (await cookies()).delete(accessCookieName(id));
   invalidateServerCache(user.id, id);
+  recordAuditEvent({
+    actorId: user.id,
+    serverId: id || null,
+    operation: "disconnectServer",
+    outcome: error ? "error" : "success",
+  });
   redirect(error ? `/?server=${encodeURIComponent(id)}&tab=settings&message=failed` : "/?tab=home&message=disconnected");
 }

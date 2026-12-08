@@ -6,14 +6,22 @@ vi.mock("undici", async (importOriginal) => ({
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
 vi.mock("server-only", () => ({}));
 const { accounts } = vi.hoisted(() => ({ accounts: vi.fn() }));
-vi.mock("./supabase/server", () => ({ createClient: accounts }));
+vi.mock("./supabase/server", () => ({ createClient: accounts, createServiceClient: () => null }));
 import { access, clientApi, discoverPterodactylServers, invalidateServerCache, sealAccessCookie, slugifyServerId, validatePanelUrl } from "./hosting";
 
 const purchase = { name: "Test purchase", panel: "https://example.invalid", identifier: "abc123" };
-function member(role = "viewer") {
+function member(role = "viewer", opts?: { factors?: Array<{ status: string }>; aal?: string; claimsError?: boolean }) {
   vi.stubEnv("PTERO_SERVERS_JSON", JSON.stringify({ purchased: purchase, another: purchase }));
   accounts.mockResolvedValue({
-    auth: { getUser: async () => ({ data: { user: { id: "customer" } } }) },
+    auth: {
+      getUser: async () => ({
+        data: { user: { id: "customer", factors: opts?.factors ?? [] } },
+      }),
+      getClaims: async () =>
+        opts?.claimsError
+          ? { data: null, error: new Error("claims error") }
+          : { data: { claims: { sub: "customer", aal: opts?.aal ?? "aal1" } }, error: null },
+    },
     from: () => ({ select: () => ({ eq: () => ({data:[{server_id:"purchased",role}]}) }) })
   });
 }
@@ -95,4 +103,15 @@ it("disables fast cookies without a strong server secret", () => {
   vi.stubEnv("PTERO_COOKIE_SECRET", "x".repeat(32));
   expect(sealAccessCookie("customer", "purchased", purchase, "viewer")).toBeTypeOf("string");
   expect(sealAccessCookie("customer", "purchased", { ...purchase, source: "connected" }, "owner")).toBeNull();
+});
+
+it("enforces MFA assurance and fails closed when assurance cannot be verified", async () => {
+  member("owner", { factors: [{ status: "verified" }], aal: "aal1" });
+  await expect(access("purchased", "server.view")).rejects.toThrow("Access denied");
+
+  member("owner", { factors: [{ status: "verified" }], claimsError: true });
+  await expect(access("purchased", "server.view")).rejects.toThrow("Access denied");
+
+  member("owner", { factors: [{ status: "verified" }], aal: "aal2" });
+  await expect(access("purchased", "server.view")).resolves.toMatchObject({ role: "owner" });
 });

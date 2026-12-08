@@ -65,9 +65,71 @@ export function panelFetch(url: URL, options: RequestInit) {
   return fetch(url, { ...options, redirect: "error", dispatcher });
 }
 
-export function wingsWebSocket(raw: string, panel: string) {
-  const url = new URL(raw);
-  if (url.protocol !== "wss:" && url.protocol !== "ws:") throw Error("Invalid Wings URL");
+export function remoteHttpsFetch(raw: string, options: RequestInit = {}) {
+  const safeUrl = validateRemoteHttpsUrl(raw);
+  return fetch(safeUrl, { ...options, redirect: "error", dispatcher });
+}
+
+export class ResponseTooLargeError extends Error {
+  constructor(limitBytes: number) {
+    super(`Response exceeds ${limitBytes} byte limit`);
+  }
+}
+
+export async function readLimitedBody(
+  response: {
+    headers: { get(name: string): string | null };
+    body: {
+      cancel(): Promise<unknown>;
+      getReader(): {
+        read(): Promise<{ done: boolean; value?: Uint8Array }>;
+        cancel(): Promise<unknown>;
+        releaseLock(): void;
+      };
+    } | null;
+    arrayBuffer(): Promise<ArrayBuffer>;
+  },
+  maxBytes: number
+): Promise<Buffer> {
+  const contentLength = response.headers.get("content-length");
+  if (contentLength && Number(contentLength) > maxBytes) {
+    await response.body?.cancel().catch(() => {});
+    throw new ResponseTooLargeError(maxBytes);
+  }
+  if (!response.body) {
+    const buf = Buffer.from(await response.arrayBuffer());
+    if (buf.length > maxBytes) throw new ResponseTooLargeError(maxBytes);
+    return buf;
+  }
+  const reader = response.body.getReader();
+  const chunks: Buffer[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new ResponseTooLargeError(maxBytes);
+      }
+      chunks.push(Buffer.from(value));
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks, total);
+}
+
+export function validateWingsSocketUrl(raw: string): string {
+  const url = new URL(raw.trim());
+  if (url.protocol !== "wss:") throw Error("Invalid Wings URL");
   validateHost(url);
-  return new WebSocket(url, { headers: { Origin: validatePanelUrl(panel) }, dispatcher });
+  return url.href;
+}
+
+export function wingsWebSocket(raw: string, panel: string) {
+  const safeUrl = validateWingsSocketUrl(raw);
+  return new WebSocket(safeUrl, { headers: { Origin: validatePanelUrl(panel) }, dispatcher });
 }

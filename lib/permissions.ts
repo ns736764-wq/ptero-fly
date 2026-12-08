@@ -1,6 +1,6 @@
 export const permissions = [
   "server.view", "console.view", "console.send", "power.start", "power.restart", "power.stop",
-  "files.view", "files.edit", "backups.view", "backups.create", "users.manage",
+  "files.view", "files.edit", "backups.view", "backups.create", "backups.delete", "backups.restore", "backups.lock", "users.manage",
 ] as const;
 
 export type Permission = (typeof permissions)[number];

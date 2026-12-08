@@ -12,6 +12,8 @@ import {
   validateRemoteHttpsUrl,
 } from "@/lib/hosting";
 import { rolePermissions, type Permission } from "@/lib/permissions";
+import { readLimitedBody, remoteHttpsFetch, ResponseTooLargeError } from "@/lib/panel-network";
+import { recordAuditEvent } from "@/lib/audit";
 
 export const dynamic = "force-dynamic";
 
@@ -71,6 +73,7 @@ const viewPermissions: Record<string, Permission> = {
   backupDetails: "backups.view",
   scheduleDetails: "server.view",
   databases: "users.manage",
+  databasePassword: "users.manage",
   subusers: "users.manage",
   permissions: "users.manage",
   startup: "users.manage",
@@ -83,6 +86,79 @@ const viewPermissions: Record<string, Permission> = {
   fetchRemoteImage: "files.edit",
   versionCatalog: "users.manage",
 };
+
+const sensitiveViews = new Set([
+  "bootstrap",
+  "databases",
+  "databasePassword",
+  "startup",
+  "subusers",
+  "permissions",
+  "account",
+  "twoFactorSetup",
+  "backupDownload",
+  "serverIconImage",
+  "fileContent",
+  "fileDownload",
+  "activity",
+]);
+
+function sanitizeMetaForRole(meta: unknown, canManage: boolean) {
+  if (canManage || !meta || typeof meta !== "object") return meta;
+  const record = meta as { attributes?: Record<string, unknown> };
+  if (!record.attributes || typeof record.attributes !== "object") return meta;
+  const { invocation: _inv, relationships, ...safeAttrs } = record.attributes;
+  void _inv;
+  if (relationships && typeof relationships === "object") {
+    const { variables: _vars, ...safeRels } = relationships as Record<string, unknown>;
+    void _vars;
+    return { ...record, attributes: { ...safeAttrs, relationships: safeRels } };
+  }
+  return { ...record, attributes: safeAttrs };
+}
+
+function sanitizeActivityForRole(items: unknown, canManage: boolean) {
+  if (canManage || !Array.isArray(items)) return items;
+  return items.map((item) => {
+    if (!item || typeof item !== "object") return item;
+    const entry = item as { attributes?: Record<string, unknown> };
+    if (!entry.attributes || typeof entry.attributes !== "object") return item;
+    const { ip: _ip, relationships, ...safeAttrs } = entry.attributes;
+    void _ip;
+    if (relationships && typeof relationships === "object") {
+      const rels = relationships as { actor?: { attributes?: Record<string, unknown> } };
+      if (rels.actor?.attributes && typeof rels.actor.attributes === "object") {
+        const { email: _email, ...safeActorAttrs } = rels.actor.attributes;
+        void _email;
+        return {
+          ...entry,
+          attributes: {
+            ...safeAttrs,
+            relationships: {
+              ...rels,
+              actor: { ...rels.actor, attributes: safeActorAttrs },
+            },
+          },
+        };
+      }
+    }
+    return { ...entry, attributes: safeAttrs };
+  });
+}
+
+function stripDatabasePasswords(items: unknown) {
+  if (!Array.isArray(items)) return items;
+  return items.map((item) => {
+    if (!item || typeof item !== "object") return item;
+    const db = item as { attributes?: Record<string, unknown> };
+    if (!db.attributes || typeof db.attributes !== "object") return item;
+    const rels = db.attributes.relationships as Record<string, unknown> | undefined;
+    if (!rels || typeof rels !== "object") return item;
+    const { password: _pw, ...safeRels } = rels;
+    void _pw;
+    return { ...db, attributes: { ...db.attributes, relationships: safeRels } };
+  });
+}
 
 function safePath(raw: unknown): string {
   const value = String(raw || "/").trim();
@@ -172,7 +248,8 @@ export async function GET(
   }
   try {
     const required = viewPermissions[view];
-    const { server, role, userId } = await access(id, required, { fresh: view === "bootstrap" || required === "users.manage" });
+    const { server, role, userId } = await access(id, required, { fresh: sensitiveViews.has(view) || required === "users.manage" });
+    const canManage = rolePermissions[role].includes("users.manage");
     if (!server.token) {
       return NextResponse.json({ error: "Provider-only server", role }, { status: 404 });
     }
@@ -202,13 +279,13 @@ export async function GET(
         clientApi(server, "/schedules"),
         clientApi(server, "/activity?include=actor&per_page=50"),
         permissions.includes("users.manage") ? clientApi(server, "/users") : null,
-        permissions.includes("users.manage") ? clientApi(server, "/databases?include=password") : null,
+        permissions.includes("users.manage") ? clientApi(server, "/databases") : null,
       ]);
 
       const metaTimed = metaRes.status === "fulfilled" ? metaRes.value : null;
       const usageTimed = usageRes.status === "fulfilled" ? usageRes.value : null;
       const res = NextResponse.json({
-        meta: metaTimed?.data ?? null,
+        meta: sanitizeMetaForRole(metaTimed?.data ?? null, canManage),
         usage: usageTimed?.data ?? null,
         latencyMs: usageTimed?.latencyMs ?? metaTimed?.latencyMs ?? null,
         logs: logsRes.status === "fulfilled" ? logsRes.value || [] : [],
@@ -217,9 +294,9 @@ export async function GET(
         backups: backupsRes.status === "fulfilled" ? backupsRes.value?.data || [] : null,
         startup: startupRes.status === "fulfilled" ? startupRes.value || null : null,
         schedules: schedulesRes.status === "fulfilled" ? schedulesRes.value?.data || [] : null,
-        activity: activityRes.status === "fulfilled" ? activityRes.value?.data || null : null,
+        activity: activityRes.status === "fulfilled" ? sanitizeActivityForRole(activityRes.value?.data || null, canManage) : null,
         subusers: subusersRes.status === "fulfilled" ? subusersRes.value?.data || null : null,
-        databases: databasesRes.status === "fulfilled" ? databasesRes.value?.data || null : null,
+        databases: databasesRes.status === "fulfilled" ? stripDatabasePasswords(databasesRes.value?.data || null) : null,
       });
 
       const cookie = sealAccessCookie(userId, id, server, role);
@@ -241,7 +318,7 @@ export async function GET(
         timedClientGet(server, "/resources"),
       ]);
       return NextResponse.json({
-        meta: metaTimed.data,
+        meta: sanitizeMetaForRole(metaTimed.data, canManage),
         usage: usageTimed.data,
         latencyMs: usageTimed.latencyMs ?? metaTimed.latencyMs,
       });
@@ -285,8 +362,22 @@ export async function GET(
     }
 
     if (view === "databases") {
+      const data = await clientApi(server, "/databases");
+      return NextResponse.json({ databases: stripDatabasePasswords(data?.data || null) });
+    }
+
+    if (view === "databasePassword") {
+      const databaseId = String(url.searchParams.get("databaseId") || "").trim();
+      if (!/^[a-zA-Z0-9-]+$/.test(databaseId)) {
+        return NextResponse.json({ error: "Invalid database ID" }, { status: 400 });
+      }
       const data = await clientApi(server, "/databases?include=password");
-      return NextResponse.json({ databases: data?.data || null });
+      const list = (data?.data || []) as Array<{
+        attributes?: { id?: string; relationships?: { password?: { attributes?: { password?: string } } } };
+      }>;
+      const match = list.find((item) => item.attributes?.id === databaseId);
+      const password = match?.attributes?.relationships?.password?.attributes?.password || null;
+      return NextResponse.json({ databaseId, password }, { headers: { "Cache-Control": "no-store" } });
     }
 
     if (view === "plugins") {
@@ -318,7 +409,10 @@ export async function GET(
       const pageRaw = Number(url.searchParams.get("page") || "1");
       const page = Number.isInteger(pageRaw) && pageRaw >= 1 && pageRaw <= 50 ? pageRaw : 1;
       const data = await clientApi(server, `/activity?include=actor&per_page=50&page=${page}`);
-      return NextResponse.json({ items: data?.data || null, pagination: data?.meta?.pagination || null });
+      return NextResponse.json({
+        items: sanitizeActivityForRole(data?.data || null, canManage),
+        pagination: data?.meta?.pagination || null,
+      });
     }
 
     if (view === "subusers") {
@@ -350,6 +444,9 @@ export async function GET(
     }
 
     if (view === "account") {
+      if (server.source !== "connected") {
+        return NextResponse.json({ error: "Account management is only available for connected panels" }, { status: 403 });
+      }
       const pageRaw = Number(url.searchParams.get("page") || "1");
       const page = Number.isInteger(pageRaw) && pageRaw >= 1 && pageRaw <= 50 ? pageRaw : 1;
       const [profileRes, sshRes, activityRes] = await Promise.allSettled([
@@ -373,6 +470,9 @@ export async function GET(
     }
 
     if (view === "twoFactorSetup") {
+      if (server.source !== "connected") {
+        return NextResponse.json({ error: "Account management is only available for connected panels" }, { status: 403 });
+      }
       const data = await clientAccountApiRequest(server, "GET", "/account/two-factor");
       return NextResponse.json({ twoFactor: data?.data || data || null });
     }
@@ -469,12 +569,12 @@ export async function GET(
       if (!dlUrl) {
         return NextResponse.json({ error: "Icon unavailable" }, { status: 404 });
       }
-      const imgRes = await fetch(dlUrl, { cache: "no-store", signal: AbortSignal.timeout(8000) });
+      const imgRes = await remoteHttpsFetch(dlUrl, { cache: "no-store", signal: AbortSignal.timeout(8000) });
       if (!imgRes.ok) {
         return NextResponse.json({ error: "Could not read server icon" }, { status: 404 });
       }
-      const buf = await imgRes.arrayBuffer();
-      return new NextResponse(buf, {
+      const buf = await readLimitedBody(imgRes, 2 * 1024 * 1024);
+      return new NextResponse(new Uint8Array(buf), {
         headers: {
           "Content-Type": "image/png",
           "Cache-Control": "no-store",
@@ -484,10 +584,8 @@ export async function GET(
 
     if (view === "fetchRemoteImage") {
       const rawUrl = String(url.searchParams.get("imageUrl") || "");
-      const safeUrl = validateRemoteHttpsUrl(rawUrl);
-      const imgRes = await fetch(safeUrl, {
+      const imgRes = await remoteHttpsFetch(rawUrl, {
         cache: "no-store",
-        redirect: "error",
         signal: AbortSignal.timeout(8000),
       });
       if (!imgRes.ok) {
@@ -497,9 +595,14 @@ export async function GET(
       if (!ct.startsWith("image/")) {
         return NextResponse.json({ error: "URL did not return an image" }, { status: 400 });
       }
-      const buf = Buffer.from(await imgRes.arrayBuffer());
-      if (buf.length > 2 * 1024 * 1024) {
-        return NextResponse.json({ error: "Remote image exceeds 2 MiB limit" }, { status: 400 });
+      let buf: Buffer;
+      try {
+        buf = await readLimitedBody(imgRes, 2 * 1024 * 1024);
+      } catch (err) {
+        if (err instanceof ResponseTooLargeError) {
+          return NextResponse.json({ error: "Remote image exceeds 2 MiB limit" }, { status: 400 });
+        }
+        throw err;
       }
       return NextResponse.json({ dataUrl: `data:${ct};base64,${buf.toString("base64")}` });
     }
@@ -596,9 +699,11 @@ export async function POST(
     return NextResponse.json({ error: "Invalid server ID" }, { status: 400 });
   }
 
+  let actorId: string | null = null;
+  let op = "";
   try {
     const body = (await request.json()) as Record<string, unknown>;
-    const op = String(body.op || "");
+    op = String(body.op || "");
 
     const permMap: Record<string, Permission> = {
       power: "power.restart",
@@ -614,9 +719,9 @@ export async function POST(
       pullFile: "files.edit",
       installPlugin: "files.edit",
       createBackup: "backups.create",
-      deleteBackup: "backups.create",
-      restoreBackup: "backups.create",
-      toggleBackupLock: "backups.create",
+      deleteBackup: "backups.delete",
+      restoreBackup: "backups.restore",
+      toggleBackupLock: "backups.lock",
       updateVariable: "users.manage",
       renameServer: "users.manage",
       setDockerImage: "users.manage",
@@ -662,11 +767,27 @@ export async function POST(
       return NextResponse.json({ error: "Unsupported operation" }, { status: 400 });
     }
 
-    const { server } = await access(id, required, { fresh: true });
+    const { server, userId } = await access(id, required, { fresh: true });
+    actorId = userId;
     if (!server.token) {
+      recordAuditEvent({ actorId, serverId: id, operation: op, outcome: "error" });
       return NextResponse.json({ error: "Provider API unavailable" }, { status: 400 });
     }
 
+    const accountOnlyOps = new Set([
+      "updateEmail",
+      "updatePassword",
+      "enableTwoFactor",
+      "disableTwoFactor",
+      "addSshKey",
+      "deleteSshKey",
+    ]);
+    if (accountOnlyOps.has(op) && server.source !== "connected") {
+      recordAuditEvent({ actorId, serverId: id, operation: op, outcome: "denied" });
+      return NextResponse.json({ error: "Account management is only available for connected panels" }, { status: 403 });
+    }
+
+    const res = await (async () => {
     switch (op) {
       case "power": {
         await clientApiRequest(server, "POST", "/power", { signal: String(body.signal) });
@@ -1242,13 +1363,14 @@ export async function POST(
         if (!uploadUrl) {
           return NextResponse.json({ error: "Upload URL unavailable from panel" }, { status: 502 });
         }
-        const targetUrl = new URL(uploadUrl);
+        const safeUploadUrl = validateRemoteHttpsUrl(uploadUrl);
+        const targetUrl = new URL(safeUploadUrl);
         targetUrl.searchParams.set("directory", "/");
         const form = new FormData();
         form.append("files", new Blob([buf], { type: "image/png" }), "server-icon.png");
-        const upRes = await fetch(targetUrl.toString(), {
+        const upRes = await remoteHttpsFetch(targetUrl.toString(), {
           method: "POST",
-          body: form,
+          body: form as unknown as import("undici").BodyInit,
           signal: AbortSignal.timeout(15000),
         });
         if (!upRes.ok) {
@@ -1286,9 +1408,18 @@ export async function POST(
       default:
         return NextResponse.json({ error: "Unsupported operation" }, { status: 400 });
     }
+    })();
+    recordAuditEvent({ actorId, serverId: id, operation: op, outcome: res.ok ? "success" : "error" });
+    return res;
   } catch (err) {
     const rawMsg = err instanceof Error ? err.message : "Operation failed";
     const status = err instanceof InvalidPath ? 400 : rawMsg === "Access denied" ? 403 : 500;
+    recordAuditEvent({
+      actorId,
+      serverId: id,
+      operation: op || "unknown",
+      outcome: status === 403 ? "denied" : "error",
+    });
     return NextResponse.json({ error: readablePanelError(err, "Operation failed") }, { status });
   }
 }

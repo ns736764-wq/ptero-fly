@@ -239,8 +239,11 @@ export function PteroWorkspace({
       try {
         const raw = window.localStorage.getItem(cacheKey);
         if (raw === null) return; // Logout may have removed it while a tab request was pending.
-        const existing = JSON.parse(raw) as CachedServerSnapshot;
-        window.localStorage.setItem(cacheKey, JSON.stringify({ ...existing, ...patch }));
+        const existing = JSON.parse(raw) as CachedServerSnapshot & { databases?: unknown };
+        delete existing.databases;
+        const { databases: _omitDb, ...safePatch } = patch;
+        void _omitDb;
+        window.localStorage.setItem(cacheKey, JSON.stringify({ ...existing, ...safePatch }));
       } catch {
         // Ignore storage quota issues
       }
@@ -255,7 +258,15 @@ export function PteroWorkspace({
     ...(activeServer.hasToken
       ? (["players", "files", "plugins", "motd", "icon", "schedules", "backups", "network"] as NavTabId[])
       : []),
-    ...(activeServer.hasToken && canManage ? (["versions", "databases", "startup", "users", "account"] as NavTabId[]) : []),
+    ...(activeServer.hasToken && canManage
+      ? ([
+          "versions",
+          "databases",
+          "startup",
+          "users",
+          ...(activeServer.source === "connected" ? (["account"] as NavTabId[]) : []),
+        ] as NavTabId[])
+      : []),
     "settings",
     ...(activeServer.hasToken ? (["activity"] as NavTabId[]) : []),
   ];
@@ -359,7 +370,6 @@ export function PteroWorkspace({
         void fetchTabView("databases").then((d) => {
           if (d?.databases) {
             setDatabases(d.databases);
-            saveSnapshot({ databases: d.databases });
           }
         });
       } else if (next === "account" && canManage && accountData === null) {
@@ -453,7 +463,11 @@ export function PteroWorkspace({
       const raw = window.localStorage.getItem(cacheKey);
       if (raw === null) window.localStorage.setItem(cacheKey, "{}");
       if (raw) {
-        const snap = JSON.parse(raw) as CachedServerSnapshot;
+        const snap = JSON.parse(raw) as CachedServerSnapshot & { databases?: unknown };
+        if ("databases" in snap) {
+          delete snap.databases;
+          window.localStorage.setItem(cacheKey, JSON.stringify(snap));
+        }
         queueMicrotask(() => {
           if (cancelled) return;
           if (snap.meta) {
@@ -470,7 +484,6 @@ export function PteroWorkspace({
           if (snap.startup) setStartup(snap.startup);
           if (snap.activity) setActivity(snap.activity);
           if (snap.subusers) setSubusers(snap.subusers);
-          if (snap.databases) setDatabases(snap.databases);
           if (snap.logs && snap.logs.length > 0) setLogs(snap.logs);
         });
       }
@@ -556,7 +569,6 @@ export function PteroWorkspace({
           }
           if (d.databases) {
             setDatabases(d.databases);
-            patch.databases = d.databases;
           }
           saveSnapshot(patch);
         }
@@ -1532,9 +1544,17 @@ export function PteroWorkspace({
                 void fetchTabView("databases").then((d) => {
                   if (d?.databases) {
                     setDatabases(d.databases);
-                    saveSnapshot({ databases: d.databases });
                   }
                 });
+              }}
+              onRevealPassword={async (databaseId) => {
+                const res = await fetch(
+                  `/api/servers/${encodeURIComponent(activeServer.id)}/panel?view=databasePassword&databaseId=${encodeURIComponent(databaseId)}`,
+                  { cache: "no-store" }
+                );
+                if (!res.ok) return null;
+                const data = (await res.json()) as { password?: string | null };
+                return data.password || null;
               }}
               onPost={postPanelOp}
             />
@@ -1549,6 +1569,9 @@ export function PteroWorkspace({
               diskBytes={stats?.disk_bytes ?? null}
               loading={tabLoading}
               canCreate={perms.includes("backups.create")}
+              canDelete={perms.includes("backups.delete")}
+              canRestore={perms.includes("backups.restore")}
+              canLock={perms.includes("backups.lock")}
               onOpenSchedules={() => switchTab("schedules")}
               onRefresh={() => {
                 void fetchTabView("backups").then((d) => {
