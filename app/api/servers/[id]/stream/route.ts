@@ -95,11 +95,13 @@ export async function GET(
         if (closed || polling) return;
         polling = true;
         send({ type: "mode", mode: "poll" });
+        let delayMs = 250;
         const tick = async () => {
           if (closed) return;
           const res = await timedClientGet(server, "/resources");
           const attrs = (res.data as { attributes?: { current_state?: string; resources?: Record<string, number> } } | null)?.attributes;
           if (attrs && !closed) {
+            delayMs = 250;
             const r = attrs.resources || {};
             send({
               type: "stats",
@@ -112,9 +114,11 @@ export async function GET(
               uptime: r.uptime ?? 0,
               latencyMs: res.latencyMs,
             });
+          } else if (!res.data) {
+            delayMs = Math.min(delayMs * 2, 2000);
           }
           if (!closed) {
-            fallbackTimer = setTimeout(() => void tick(), 500);
+            fallbackTimer = setTimeout(() => void tick(), delayMs);
           }
         };
         void tick();
