@@ -59,6 +59,7 @@ const validTabs = new Set<NavTabId>([
   "files",
   "plugins",
   "motd",
+  "world",
   "icon",
   "versions",
   "schedules",

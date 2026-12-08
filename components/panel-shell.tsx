@@ -8,6 +8,7 @@ import {
   ExternalLink,
   Folder,
   Gamepad2,
+  Globe,
   Home,
   Image as ImageIcon,
   KeyRound,
@@ -36,6 +37,7 @@ export type NavTabId =
   | "files"
   | "plugins"
   | "motd"
+  | "world"
   | "icon"
   | "versions"
   | "schedules"
@@ -63,6 +65,7 @@ const iconMap: Record<NavTabId, ReactNode> = {
   files: <Folder className="h-4 w-4" aria-hidden="true" />,
   plugins: <Package className="h-4 w-4" aria-hidden="true" />,
   motd: <Palette className="h-4 w-4" aria-hidden="true" />,
+  world: <Globe className="h-4 w-4" aria-hidden="true" />,
   icon: <ImageIcon className="h-4 w-4" aria-hidden="true" />,
   versions: <Layers className="h-4 w-4" aria-hidden="true" />,
   schedules: <CalendarClock className="h-4 w-4" aria-hidden="true" />,

@@ -33,7 +33,7 @@ it.each([
   ["overview", "server.view"], ["bootstrap", "server.view"], ["schedules", "server.view"], ["scheduleDetails", "server.view"],
   ["activity", "server.view"], ["network", "server.view"], ["logs", "console.view"],
   ["files", "files.view"], ["fileContent", "files.view"], ["plugins", "files.view"],
-  ["players", "files.view"], ["motd", "files.view"], ["serverIcon", "files.view"],
+  ["players", "files.view"], ["motd", "files.view"], ["worldSettings", "files.view"], ["serverIcon", "files.view"],
   ["backups", "backups.view"], ["backupDownload", "backups.view"], ["backupDetails", "backups.view"],
   ["startup", "users.manage"], ["subusers", "users.manage"], ["permissions", "users.manage"],
   ["account", "users.manage"], ["twoFactorSetup", "users.manage"], ["versionCatalog", "users.manage"],
@@ -470,4 +470,56 @@ it("routes icon download, remote image import, and icon upload through remoteHtt
     "https://wings.example/upload?token=abc&directory=%2F",
     expect.objectContaining({ method: "POST" })
   );
+});
+
+it("reads and updates server.properties world settings while preserving unrelated keys", async () => {
+  hosting.access.mockResolvedValue({ server: { token: "test" }, role: "owner", userId: "customer" });
+  hosting.clientApiText.mockResolvedValueOnce(
+    "#Minecraft server properties\nlevel-name=survival_world\ngamemode=survival\ndifficulty=hard\npvp=true\nview-distance=12\nmotd=Keep me\n"
+  );
+
+  const getRes = await GET(new Request(url + "?view=worldSettings"), context);
+  expect(getRes.status).toBe(200);
+  const getJson = (await getRes.json()) as { settings: Record<string, unknown> };
+  expect(getJson.settings).toMatchObject({
+    "level-name": "survival_world",
+    gamemode: "survival",
+    difficulty: "hard",
+    pvp: true,
+    "view-distance": 12,
+  });
+
+  const badRes = await POST(
+    new Request(url, {
+      method: "POST",
+      body: JSON.stringify({ op: "saveWorldSettings", settings: { ...getJson.settings, difficulty: "extreme" } }),
+    }),
+    context
+  );
+  expect(badRes.status).toBe(400);
+  expect(hosting.clientApiRequest).not.toHaveBeenCalled();
+
+  hosting.clientApiText.mockResolvedValueOnce(
+    "#Minecraft server properties\nlevel-name=survival_world\ngamemode=survival\ndifficulty=hard\npvp=true\nmotd=Keep me"
+  );
+  hosting.clientApiRequest.mockResolvedValueOnce(null);
+
+  const saveRes = await POST(
+    new Request(url, {
+      method: "POST",
+      body: JSON.stringify({
+        op: "saveWorldSettings",
+        settings: { ...getJson.settings, difficulty: "normal", pvp: false, "view-distance": 14 },
+      }),
+    }),
+    context
+  );
+  expect(saveRes.status).toBe(200);
+  const [, , writePath, writtenText] = hosting.clientApiRequest.mock.calls[0] as [unknown, string, string, string];
+  expect(writePath).toBe("/files/write?file=%2Fserver.properties");
+  expect(writtenText).toContain("#Minecraft server properties");
+  expect(writtenText).toContain("motd=Keep me");
+  expect(writtenText).toContain("difficulty=normal");
+  expect(writtenText).toContain("pvp=false");
+  expect(writtenText).toContain("view-distance=14");
 });

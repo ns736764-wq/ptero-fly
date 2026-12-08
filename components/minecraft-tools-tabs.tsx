@@ -5,6 +5,7 @@ import {
   Ban,
   Crown,
   Download,
+  Globe,
   Image as ImageIcon,
   Layers,
   Loader2,
@@ -1087,6 +1088,295 @@ export function InteractiveVersionsTab({
             )}
           </div>
         </div>
+
+        {msg && (
+          <p className={`mt-3 text-xs ${msg.tone === "err" ? "text-rose-300" : "text-orange-300"}`}>
+            {msg.text}
+          </p>
+        )}
+      </Panel>
+    </div>
+  );
+}
+
+export type WorldSettingsData = {
+  "level-name": string;
+  "level-seed": string;
+  "level-type": string;
+  gamemode: string;
+  difficulty: string;
+  hardcore: boolean;
+  pvp: boolean;
+  "allow-nether": boolean;
+  "generate-structures": boolean;
+  "spawn-monsters": boolean;
+  "spawn-animals": boolean;
+  "spawn-npcs": boolean;
+  "allow-flight": boolean;
+  "enable-command-block": boolean;
+  "force-gamemode": boolean;
+  "max-players": number;
+  "view-distance": number;
+  "simulation-distance": number;
+  "spawn-protection": number;
+};
+
+const defaultWorldSettings: WorldSettingsData = {
+  "level-name": "world",
+  "level-seed": "",
+  "level-type": "minecraft:normal",
+  gamemode: "survival",
+  difficulty: "normal",
+  hardcore: false,
+  pvp: true,
+  "allow-nether": true,
+  "generate-structures": true,
+  "spawn-monsters": true,
+  "spawn-animals": true,
+  "spawn-npcs": true,
+  "allow-flight": false,
+  "enable-command-block": false,
+  "force-gamemode": false,
+  "max-players": 20,
+  "view-distance": 10,
+  "simulation-distance": 10,
+  "spawn-protection": 16,
+};
+
+export function InteractiveWorldSettingsTab({
+  data,
+  loading,
+  canEdit,
+  onRefresh,
+  onPost,
+}: {
+  data: WorldSettingsData | null;
+  loading: boolean;
+  canEdit: boolean;
+  onRefresh: () => void;
+  onPost: PanelPostFn;
+}) {
+  const [draft, setDraft] = useState<WorldSettingsData | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ text: string; tone: "ok" | "err" } | null>(null);
+  const form = draft ?? data ?? defaultWorldSettings;
+
+  function updateField<K extends keyof WorldSettingsData>(key: K, value: WorldSettingsData[K]) {
+    setDraft((prev) => ({ ...(prev ?? data ?? defaultWorldSettings), [key]: value }));
+  }
+
+  async function handleSave(e: React.FormEvent) {
+    e.preventDefault();
+    if (!canEdit) return;
+    setBusy(true);
+    setMsg(null);
+    const res = await onPost({ op: "saveWorldSettings", settings: form });
+    setBusy(false);
+    if (res.ok) {
+      setDraft(null);
+      setMsg({ text: "Saved world settings to server.properties. Restart the server to apply.", tone: "ok" });
+      onRefresh();
+    } else {
+      setMsg({ text: res.error || "Failed to save world settings.", tone: "err" });
+    }
+  }
+
+  const toggleFields: Array<{ key: keyof WorldSettingsData; label: string; hint: string }> = [
+    { key: "pvp", label: "PvP Combat", hint: "Allow player-vs-player damage" },
+    { key: "hardcore", label: "Hardcore Mode", hint: "Ban or spectate players on death" },
+    { key: "allow-nether", label: "Allow Nether", hint: "Enable Nether dimension portals" },
+    { key: "generate-structures", label: "Generate Structures", hint: "Villages, temples, strongholds" },
+    { key: "spawn-monsters", label: "Spawn Monsters", hint: "Hostile mobs in the world" },
+    { key: "spawn-animals", label: "Spawn Animals", hint: "Passive animals and livestock" },
+    { key: "spawn-npcs", label: "Spawn Villagers", hint: "Villagers and wandering traders" },
+    { key: "allow-flight", label: "Allow Flight", hint: "Prevent flight kicks in survival" },
+    { key: "enable-command-block", label: "Command Blocks", hint: "Allow redstone command blocks" },
+    { key: "force-gamemode", label: "Force Gamemode", hint: "Reset player gamemode on join" },
+  ];
+
+  return (
+    <div className="space-y-4">
+      <Panel className="p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-orange-500/30 bg-orange-500/15 text-orange-300">
+              <Globe className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <div>
+              <h1 className="text-lg font-semibold text-white">World Settings</h1>
+              <p className="text-xs text-slate-400">
+                Configure gameplay, world generation, and performance settings in <code className="font-mono">server.properties</code>
+              </p>
+            </div>
+          </div>
+          <Button type="button" variant="default" size="sm" onClick={onRefresh} disabled={loading || busy}>
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
+            <span>Refresh</span>
+          </Button>
+        </div>
+
+        <form onSubmit={handleSave} className="mt-5 space-y-5">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <label className="block text-xs font-medium text-slate-300">
+              Level Name
+              <input
+                type="text"
+                required
+                disabled={!canEdit || busy}
+                value={form["level-name"]}
+                onChange={(e) => updateField("level-name", e.target.value)}
+                className="mt-1.5 h-10 w-full rounded-xl border border-[#272d40] bg-[#07090f] px-3 font-mono text-sm text-white focus:border-orange-500 focus:outline-none disabled:opacity-60"
+              />
+            </label>
+
+            <label className="block text-xs font-medium text-slate-300">
+              Level Seed
+              <input
+                type="text"
+                disabled={!canEdit || busy}
+                placeholder="(random if empty)"
+                value={form["level-seed"]}
+                onChange={(e) => updateField("level-seed", e.target.value)}
+                className="mt-1.5 h-10 w-full rounded-xl border border-[#272d40] bg-[#07090f] px-3 font-mono text-sm text-white placeholder:text-slate-500 focus:border-orange-500 focus:outline-none disabled:opacity-60"
+              />
+            </label>
+
+            <label className="block text-xs font-medium text-slate-300">
+              World Type
+              <select
+                disabled={!canEdit || busy}
+                value={form["level-type"]}
+                onChange={(e) => updateField("level-type", e.target.value)}
+                className="mt-1.5 h-10 w-full rounded-xl border border-[#272d40] bg-[#07090f] px-3 text-sm text-white focus:border-orange-500 focus:outline-none disabled:opacity-60"
+              >
+                <option value="minecraft:normal">Normal</option>
+                <option value="minecraft:flat">Superflat</option>
+                <option value="minecraft:large_biomes">Large Biomes</option>
+                <option value="minecraft:amplified">Amplified</option>
+              </select>
+            </label>
+
+            <label className="block text-xs font-medium text-slate-300">
+              Default Gamemode
+              <select
+                disabled={!canEdit || busy}
+                value={form.gamemode}
+                onChange={(e) => updateField("gamemode", e.target.value)}
+                className="mt-1.5 h-10 w-full rounded-xl border border-[#272d40] bg-[#07090f] px-3 text-sm text-white focus:border-orange-500 focus:outline-none disabled:opacity-60"
+              >
+                <option value="survival">Survival</option>
+                <option value="creative">Creative</option>
+                <option value="adventure">Adventure</option>
+                <option value="spectator">Spectator</option>
+              </select>
+            </label>
+
+            <label className="block text-xs font-medium text-slate-300">
+              Difficulty
+              <select
+                disabled={!canEdit || busy}
+                value={form.difficulty}
+                onChange={(e) => updateField("difficulty", e.target.value)}
+                className="mt-1.5 h-10 w-full rounded-xl border border-[#272d40] bg-[#07090f] px-3 text-sm text-white focus:border-orange-500 focus:outline-none disabled:opacity-60"
+              >
+                <option value="peaceful">Peaceful</option>
+                <option value="easy">Easy</option>
+                <option value="normal">Normal</option>
+                <option value="hard">Hard</option>
+              </select>
+            </label>
+
+            <label className="block text-xs font-medium text-slate-300">
+              Max Players (1–10000)
+              <input
+                type="number"
+                min={1}
+                max={10000}
+                disabled={!canEdit || busy}
+                value={form["max-players"]}
+                onChange={(e) => updateField("max-players", Number(e.target.value) || 1)}
+                className="mt-1.5 h-10 w-full rounded-xl border border-[#272d40] bg-[#07090f] px-3 font-mono text-sm text-white focus:border-orange-500 focus:outline-none disabled:opacity-60"
+              />
+            </label>
+
+            <label className="block text-xs font-medium text-slate-300">
+              View Distance (2–32 chunks)
+              <input
+                type="number"
+                min={2}
+                max={32}
+                disabled={!canEdit || busy}
+                value={form["view-distance"]}
+                onChange={(e) => updateField("view-distance", Number(e.target.value) || 2)}
+                className="mt-1.5 h-10 w-full rounded-xl border border-[#272d40] bg-[#07090f] px-3 font-mono text-sm text-white focus:border-orange-500 focus:outline-none disabled:opacity-60"
+              />
+            </label>
+
+            <label className="block text-xs font-medium text-slate-300">
+              Simulation Distance (3–32 chunks)
+              <input
+                type="number"
+                min={3}
+                max={32}
+                disabled={!canEdit || busy}
+                value={form["simulation-distance"]}
+                onChange={(e) => updateField("simulation-distance", Number(e.target.value) || 3)}
+                className="mt-1.5 h-10 w-full rounded-xl border border-[#272d40] bg-[#07090f] px-3 font-mono text-sm text-white focus:border-orange-500 focus:outline-none disabled:opacity-60"
+              />
+            </label>
+
+            <label className="block text-xs font-medium text-slate-300">
+              Spawn Protection Radius (0–64)
+              <input
+                type="number"
+                min={0}
+                max={64}
+                disabled={!canEdit || busy}
+                value={form["spawn-protection"]}
+                onChange={(e) => updateField("spawn-protection", Number(e.target.value) || 0)}
+                className="mt-1.5 h-10 w-full rounded-xl border border-[#272d40] bg-[#07090f] px-3 font-mono text-sm text-white focus:border-orange-500 focus:outline-none disabled:opacity-60"
+              />
+            </label>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {toggleFields.map(({ key, label, hint }) => {
+              const checked = Boolean(form[key]);
+              return (
+                <label
+                  key={key}
+                  className="flex cursor-pointer items-start justify-between gap-3 rounded-xl border border-[#23283b] bg-[#090b12]/90 p-3.5"
+                >
+                  <div>
+                    <p className="text-sm font-medium text-white">{label}</p>
+                    <p className="text-[11px] text-slate-400">{hint}</p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    disabled={!canEdit || busy}
+                    checked={checked}
+                    onChange={(e) => updateField(key, e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-[#272d40] bg-[#07090f] text-orange-500 focus:ring-orange-500/30"
+                  />
+                </label>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <p className="text-xs text-slate-400">
+              {canEdit
+                ? "Changes write to server.properties. Restart your server for new world settings to take effect."
+                : "Read-only view: files.edit permission is required to modify world settings."}
+            </p>
+            {canEdit && (
+              <Button type="submit" variant="teal" size="sm" className="h-9 px-4" disabled={busy || loading}>
+                <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{busy ? "Saving…" : "Save World Settings"}</span>
+              </Button>
+            )}
+          </div>
+        </form>
 
         {msg && (
           <p className={`mt-3 text-xs ${msg.tone === "err" ? "text-rose-300" : "text-orange-300"}`}>

@@ -81,6 +81,7 @@ const viewPermissions: Record<string, Permission> = {
   twoFactorSetup: "users.manage",
   players: "files.view",
   motd: "files.view",
+  worldSettings: "files.view",
   serverIcon: "files.view",
   serverIconImage: "files.view",
   fetchRemoteImage: "files.edit",
@@ -552,6 +553,50 @@ export async function GET(
       });
     }
 
+    if (view === "worldSettings") {
+      const propsRaw = await clientApiText(server, "/files/contents?file=%2Fserver.properties");
+      if (propsRaw === null) {
+        return NextResponse.json({ error: "server.properties not found on this server" }, { status: 404 });
+      }
+      const getProp = (k: string, fallback = "") => {
+        const m = propsRaw.match(new RegExp(`^${k}=(.*)$`, "m"));
+        return m ? m[1].trim() : fallback;
+      };
+      const getBool = (k: string, fallback: boolean) => {
+        const v = getProp(k).toLowerCase();
+        if (v === "true") return true;
+        if (v === "false") return false;
+        return fallback;
+      };
+      const getInt = (k: string, fallback: number, min: number, max: number) => {
+        const n = Number(getProp(k));
+        return Number.isInteger(n) && n >= min && n <= max ? n : fallback;
+      };
+      return NextResponse.json({
+        settings: {
+          "level-name": getProp("level-name", "world"),
+          "level-seed": getProp("level-seed", ""),
+          "level-type": getProp("level-type", "minecraft:normal"),
+          gamemode: getProp("gamemode", "survival"),
+          difficulty: getProp("difficulty", "normal"),
+          hardcore: getBool("hardcore", false),
+          pvp: getBool("pvp", true),
+          "allow-nether": getBool("allow-nether", true),
+          "generate-structures": getBool("generate-structures", true),
+          "spawn-monsters": getBool("spawn-monsters", true),
+          "spawn-animals": getBool("spawn-animals", true),
+          "spawn-npcs": getBool("spawn-npcs", true),
+          "allow-flight": getBool("allow-flight", false),
+          "enable-command-block": getBool("enable-command-block", false),
+          "force-gamemode": getBool("force-gamemode", false),
+          "max-players": getInt("max-players", 20, 1, 10000),
+          "view-distance": getInt("view-distance", 10, 2, 32),
+          "simulation-distance": getInt("simulation-distance", 10, 3, 32),
+          "spawn-protection": getInt("spawn-protection", 16, 0, 64),
+        },
+      });
+    }
+
     if (view === "serverIcon") {
       const list = await clientApi(server, "/files/list?directory=%2F");
       const items = (list?.data || []) as Array<{ attributes?: { name?: string; size?: number; modified_at?: string } }>;
@@ -751,6 +796,7 @@ export async function POST(
       deleteSshKey: "users.manage",
       playerCommand: "console.send",
       saveMotd: "files.edit",
+      saveWorldSettings: "files.edit",
       uploadServerIcon: "files.edit",
       installServerJar: "users.manage",
     };
@@ -1341,6 +1387,97 @@ export async function POST(
           "text/plain"
         );
         return NextResponse.json({ ok: true, motd });
+      }
+      case "saveWorldSettings": {
+        const input = (body.settings && typeof body.settings === "object" ? body.settings : null) as Record<
+          string,
+          unknown
+        > | null;
+        if (!input) {
+          return NextResponse.json({ error: "Missing world settings payload" }, { status: 400 });
+        }
+
+        const levelName = String(input["level-name"] ?? "").trim();
+        if (!levelName || levelName.length > 64 || levelName.includes("..") || !/^[a-zA-Z0-9._ -]+$/.test(levelName)) {
+          return NextResponse.json({ error: "Invalid level-name" }, { status: 400 });
+        }
+        const levelSeed = String(input["level-seed"] ?? "").replace(/[\r\n]/g, "").slice(0, 128);
+        const levelType = String(input["level-type"] ?? "minecraft:normal").trim();
+        if (!/^[a-zA-Z0-9:_-]{1,64}$/.test(levelType)) {
+          return NextResponse.json({ error: "Invalid level-type" }, { status: 400 });
+        }
+        const gamemode = String(input.gamemode ?? "survival").trim().toLowerCase();
+        if (!["survival", "creative", "adventure", "spectator"].includes(gamemode)) {
+          return NextResponse.json({ error: "Invalid gamemode" }, { status: 400 });
+        }
+        const difficulty = String(input.difficulty ?? "normal").trim().toLowerCase();
+        if (!["peaceful", "easy", "normal", "hard"].includes(difficulty)) {
+          return NextResponse.json({ error: "Invalid difficulty" }, { status: 400 });
+        }
+
+        const clampInt = (key: string, min: number, max: number) => {
+          const n = Number(input[key]);
+          if (!Number.isInteger(n) || n < min || n > max) {
+            throw Error(`Invalid ${key} (must be ${min}-${max})`);
+          }
+          return String(n);
+        };
+
+        let updates: Record<string, string>;
+        try {
+          updates = {
+            "level-name": levelName,
+            "level-seed": levelSeed,
+            "level-type": levelType,
+            gamemode,
+            difficulty,
+            hardcore: String(Boolean(input.hardcore)),
+            pvp: String(Boolean(input.pvp)),
+            "allow-nether": String(Boolean(input["allow-nether"])),
+            "generate-structures": String(Boolean(input["generate-structures"])),
+            "spawn-monsters": String(Boolean(input["spawn-monsters"])),
+            "spawn-animals": String(Boolean(input["spawn-animals"])),
+            "spawn-npcs": String(Boolean(input["spawn-npcs"])),
+            "allow-flight": String(Boolean(input["allow-flight"])),
+            "enable-command-block": String(Boolean(input["enable-command-block"])),
+            "force-gamemode": String(Boolean(input["force-gamemode"])),
+            "max-players": clampInt("max-players", 1, 10000),
+            "view-distance": clampInt("view-distance", 2, 32),
+            "simulation-distance": clampInt("simulation-distance", 3, 32),
+            "spawn-protection": clampInt("spawn-protection", 0, 64),
+          };
+        } catch (validationErr) {
+          return NextResponse.json(
+            { error: validationErr instanceof Error ? validationErr.message : "Invalid world settings" },
+            { status: 400 }
+          );
+        }
+
+        const existing = (await clientApiText(server, "/files/contents?file=%2Fserver.properties")) || "";
+        const lines = existing ? existing.split(/\r?\n/) : [];
+        const seen = new Set<string>();
+        const nextLines = lines.map((line) => {
+          const eq = line.indexOf("=");
+          if (eq <= 0 || line.trimStart().startsWith("#")) return line;
+          const key = line.slice(0, eq).trim();
+          if (Object.hasOwn(updates, key)) {
+            seen.add(key);
+            return `${key}=${updates[key]}`;
+          }
+          return line;
+        });
+        for (const [key, val] of Object.entries(updates)) {
+          if (!seen.has(key)) nextLines.push(`${key}=${val}`);
+        }
+
+        await clientApiRequest(
+          server,
+          "POST",
+          "/files/write?file=%2Fserver.properties",
+          nextLines.join("\n"),
+          "text/plain"
+        );
+        return NextResponse.json({ ok: true });
       }
       case "uploadServerIcon": {
         const raw = String(body.pngBase64 || "").trim();

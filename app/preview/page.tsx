@@ -186,6 +186,7 @@ export default async function PreviewPage({
     files: "Files",
     plugins: "Plugins",
     motd: "MOTD Maker",
+    world: "World Settings",
     icon: "Server Icon",
     versions: "Versions",
     schedules: "Schedules",

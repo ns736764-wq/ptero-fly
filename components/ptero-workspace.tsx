@@ -48,7 +48,7 @@ import { logout } from "@/app/actions";
 import { rolePermissions } from "@/lib/permissions";
 import { type AccountSnapshot } from "./account-tab";
 import { CopyButton } from "./copy-button";
-import { type PlayersSnapshot } from "./minecraft-tools-tabs";
+import { type PlayersSnapshot, type WorldSettingsData } from "./minecraft-tools-tabs";
 import { WorkspaceAuthenticatorButton } from "./mfa-security";
 import { type NavTabId } from "./panel-shell";
 import type { SafeServer } from "./ptero-tabs";
@@ -89,6 +89,9 @@ const InteractivePlayersTab = dynamic(() =>
 );
 const InteractiveMotdTab = dynamic(() =>
   import("./minecraft-tools-tabs").then((m) => m.InteractiveMotdTab)
+);
+const InteractiveWorldSettingsTab = dynamic(() =>
+  import("./minecraft-tools-tabs").then((m) => m.InteractiveWorldSettingsTab)
 );
 const InteractiveIconTab = dynamic(() =>
   import("./minecraft-tools-tabs").then((m) => m.InteractiveIconTab)
@@ -132,6 +135,7 @@ const navIconMap: Record<NavTabId, React.ReactNode> = {
   files: <Folder className="h-4 w-4" aria-hidden="true" />,
   plugins: <Package className="h-4 w-4" aria-hidden="true" />,
   motd: <Palette className="h-4 w-4" aria-hidden="true" />,
+  world: <Globe className="h-4 w-4" aria-hidden="true" />,
   icon: <ImageIcon className="h-4 w-4" aria-hidden="true" />,
   versions: <Layers className="h-4 w-4" aria-hidden="true" />,
   schedules: <CalendarClock className="h-4 w-4" aria-hidden="true" />,
@@ -154,6 +158,7 @@ const navLabels: Record<NavTabId, string> = {
   files: "Files",
   plugins: "Plugins",
   motd: "MOTD Maker",
+  world: "World Settings",
   icon: "Server Icon",
   versions: "Versions",
   schedules: "Schedules",
@@ -220,6 +225,7 @@ export function PteroWorkspace({
   const [accountData, setAccountData] = useState<AccountSnapshot | null>(null);
   const [playersData, setPlayersData] = useState<PlayersSnapshot | null>(null);
   const [motdData, setMotdData] = useState<{ motd: string; serverName?: string; maxPlayers?: number } | null>(null);
+  const [worldData, setWorldData] = useState<WorldSettingsData | null>(null);
   const [iconMeta, setIconMeta] = useState<{ exists: boolean; size: number | null } | null>(null);
   const [accountActivityPage, setAccountActivityPage] = useState(1);
   const [activityPage, setActivityPage] = useState(1);
@@ -256,7 +262,7 @@ export function PteroWorkspace({
     "terminal",
     "status",
     ...(activeServer.hasToken
-      ? (["players", "files", "plugins", "motd", "icon", "schedules", "backups", "network"] as NavTabId[])
+      ? (["players", "files", "plugins", "motd", "world", "icon", "schedules", "backups", "network"] as NavTabId[])
       : []),
     ...(activeServer.hasToken && canManage
       ? ([
@@ -394,6 +400,12 @@ export function PteroWorkspace({
             setMotdData({ motd: d.motd, serverName: d.serverName, maxPlayers: d.maxPlayers });
           }
         });
+      } else if (next === "world" && worldData === null) {
+        void fetchTabView("worldSettings").then((d) => {
+          if (d?.settings) {
+            setWorldData(d.settings as WorldSettingsData);
+          }
+        });
       } else if (next === "icon" && iconMeta === null) {
         void fetchTabView("serverIcon").then((d) => {
           if (d) setIconMeta({ exists: Boolean(d.exists), size: typeof d.size === "number" ? d.size : null });
@@ -428,6 +440,7 @@ export function PteroWorkspace({
       dir,
       fetchTabView,
       files,
+      worldData,
       iconMeta,
       motdData,
       playersData,
@@ -1706,6 +1719,22 @@ export function PteroWorkspace({
                 void fetchTabView("motd").then((d) => {
                   if (d && typeof d.motd === "string") {
                     setMotdData({ motd: d.motd, serverName: d.serverName, maxPlayers: d.maxPlayers });
+                  }
+                });
+              }}
+              onPost={postPanelOp}
+            />
+          )}
+
+          {activeTab === "world" && (
+            <InteractiveWorldSettingsTab
+              data={worldData}
+              loading={tabLoading}
+              canEdit={canEditFiles}
+              onRefresh={() => {
+                void fetchTabView("worldSettings").then((d) => {
+                  if (d?.settings) {
+                    setWorldData(d.settings as WorldSettingsData);
                   }
                 });
               }}
