@@ -593,6 +593,24 @@ export function PteroWorkspace({
     };
   }, [activeServer.hasToken, activeServer.id, cacheKey, saveSnapshot]);
 
+  useEffect(() => {
+    if (!activeServer.hasToken || activeTab !== "world" || worldData !== null) return;
+    let cancelled = false;
+    void fetch(`/api/servers/${encodeURIComponent(activeServer.id)}/panel?view=worldSettings`, {
+      cache: "no-store",
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { settings?: WorldSettingsData } | null) => {
+        if (!cancelled && d?.settings) {
+          setWorldData(d.settings);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [activeServer.hasToken, activeServer.id, activeTab, worldData]);
+
   // Direct browser -> Wings WebSocket (1-hop lowest latency), with automatic SSE fallback
   useEffect(() => {
     if (!activeServer.hasToken || !autoLive) {

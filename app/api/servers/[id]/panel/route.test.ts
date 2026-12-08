@@ -475,7 +475,7 @@ it("routes icon download, remote image import, and icon upload through remoteHtt
 it("reads and updates server.properties world settings while preserving unrelated keys", async () => {
   hosting.access.mockResolvedValue({ server: { token: "test" }, role: "owner", userId: "customer" });
   hosting.clientApiText.mockResolvedValueOnce(
-    "#Minecraft server properties\nlevel-name=survival_world\ngamemode=survival\ndifficulty=hard\npvp=true\nview-distance=12\nmotd=Keep me\n"
+    "#Minecraft server properties\nlevel-name=survival_world\nlevel-type=minecraft\\:normal\ngamemode=1\ndifficulty=3\npvp=true\nview-distance=12\nmotd=Keep me\n"
   );
 
   const getRes = await GET(new Request(url + "?view=worldSettings"), context);
@@ -483,7 +483,8 @@ it("reads and updates server.properties world settings while preserving unrelate
   const getJson = (await getRes.json()) as { settings: Record<string, unknown> };
   expect(getJson.settings).toMatchObject({
     "level-name": "survival_world",
-    gamemode: "survival",
+    "level-type": "minecraft:normal",
+    gamemode: "creative",
     difficulty: "hard",
     pvp: true,
     "view-distance": 12,

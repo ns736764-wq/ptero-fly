@@ -1209,7 +1209,16 @@ export function InteractiveWorldSettingsTab({
               </p>
             </div>
           </div>
-          <Button type="button" variant="default" size="sm" onClick={onRefresh} disabled={loading || busy}>
+          <Button
+            type="button"
+            variant="default"
+            size="sm"
+            onClick={() => {
+              setDraft(null);
+              onRefresh();
+            }}
+            disabled={loading || busy}
+          >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
             <span>Refresh</span>
           </Button>
@@ -1253,6 +1262,9 @@ export function InteractiveWorldSettingsTab({
                 <option value="minecraft:flat">Superflat</option>
                 <option value="minecraft:large_biomes">Large Biomes</option>
                 <option value="minecraft:amplified">Amplified</option>
+                {!["minecraft:normal", "minecraft:flat", "minecraft:large_biomes", "minecraft:amplified"].includes(
+                  form["level-type"]
+                ) && <option value={form["level-type"]}>{form["level-type"]}</option>}
               </select>
             </label>
 

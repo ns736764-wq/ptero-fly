@@ -572,13 +572,39 @@ export async function GET(
         const n = Number(getProp(k));
         return Number.isInteger(n) && n >= min && n <= max ? n : fallback;
       };
+      const rawLevelType = getProp("level-type", "minecraft:normal").replace(/\\:/g, ":").trim();
+      const levelTypeMap: Record<string, string> = {
+        default: "minecraft:normal",
+        flat: "minecraft:flat",
+        largebiomes: "minecraft:large_biomes",
+        large_biomes: "minecraft:large_biomes",
+        amplified: "minecraft:amplified",
+      };
+      const normalizedLevelType = levelTypeMap[rawLevelType.toLowerCase()] || rawLevelType || "minecraft:normal";
+      const gamemodeMap: Record<string, string> = {
+        "0": "survival",
+        "1": "creative",
+        "2": "adventure",
+        "3": "spectator",
+      };
+      const rawGamemode = getProp("gamemode", "survival").toLowerCase();
+      const normalizedGamemode = gamemodeMap[rawGamemode] || rawGamemode;
+      const difficultyMap: Record<string, string> = {
+        "0": "peaceful",
+        "1": "easy",
+        "2": "normal",
+        "3": "hard",
+      };
+      const rawDifficulty = getProp("difficulty", "normal").toLowerCase();
+      const normalizedDifficulty = difficultyMap[rawDifficulty] || rawDifficulty;
+
       return NextResponse.json({
         settings: {
           "level-name": getProp("level-name", "world"),
           "level-seed": getProp("level-seed", ""),
-          "level-type": getProp("level-type", "minecraft:normal"),
-          gamemode: getProp("gamemode", "survival"),
-          difficulty: getProp("difficulty", "normal"),
+          "level-type": normalizedLevelType,
+          gamemode: normalizedGamemode,
+          difficulty: normalizedDifficulty,
           hardcore: getBool("hardcore", false),
           pvp: getBool("pvp", true),
           "allow-nether": getBool("allow-nether", true),
@@ -1402,8 +1428,8 @@ export async function POST(
           return NextResponse.json({ error: "Invalid level-name" }, { status: 400 });
         }
         const levelSeed = String(input["level-seed"] ?? "").replace(/[\r\n]/g, "").slice(0, 128);
-        const levelType = String(input["level-type"] ?? "minecraft:normal").trim();
-        if (!/^[a-zA-Z0-9:_-]{1,64}$/.test(levelType)) {
+        const levelType = String(input["level-type"] ?? "minecraft:normal").replace(/\\:/g, ":").trim();
+        if (!/^[a-zA-Z0-9:._-]{1,64}$/.test(levelType)) {
           return NextResponse.json({ error: "Invalid level-type" }, { status: 400 });
         }
         const gamemode = String(input.gamemode ?? "survival").trim().toLowerCase();
