@@ -114,7 +114,7 @@ export async function GET(
             });
           }
           if (!closed) {
-            fallbackTimer = setTimeout(() => void tick(), 1200);
+            fallbackTimer = setTimeout(() => void tick(), 500);
           }
         };
         void tick();
