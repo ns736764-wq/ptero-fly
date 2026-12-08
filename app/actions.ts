@@ -2,7 +2,7 @@
 import { cookies, headers } from "next/headers";
 import { encryptToken } from "@/lib/token-storage";
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { access, accessCookieName, clientApi, discoverPterodactylServers, invalidateServerCache, requireVerifiedMfaUser } from "@/lib/hosting";
 import { recordAuditEvent } from "@/lib/audit";
 import type { Permission } from "@/lib/permissions";
@@ -138,7 +138,8 @@ export async function connectServer(form: FormData) {
     totalCount = servers.length;
     targetId = servers[0].id;
 
-    const { error } = await db.from("connected_servers").upsert(
+    const writeDb = (typeof createServiceClient === "function" ? createServiceClient() : null) ?? db;
+    const { error } = await writeDb.from("connected_servers").upsert(
       servers.map((s) => ({
         id: s.id,
         user_id: user.id,
@@ -154,7 +155,8 @@ export async function connectServer(form: FormData) {
     if (error) throw error;
     invalidateServerCache(user.id);
     recordAuditEvent({ actorId: user.id, serverId: targetId, operation: "connectServer", outcome: "success" });
-  } catch {
+  } catch (err) {
+    console.error("connectServer failed:", err instanceof Error ? err.message : "unknown error");
     recordAuditEvent({ actorId: user.id, serverId: targetId || null, operation: "connectServer", outcome: "error" });
     redirect("/?tab=add&message=connect_failed");
   }
@@ -175,7 +177,8 @@ export async function disconnectServer(form: FormData) {
   }
 
   const id = String(form.get("id") || "").trim();
-  const { error } = await db.from("connected_servers").delete().eq("user_id", user.id).eq("id", id);
+  const writeDb = (typeof createServiceClient === "function" ? createServiceClient() : null) ?? db;
+  const { error } = await writeDb.from("connected_servers").delete().eq("user_id", user.id).eq("id", id);
   (await cookies()).delete(accessCookieName(id));
   invalidateServerCache(user.id, id);
   recordAuditEvent({

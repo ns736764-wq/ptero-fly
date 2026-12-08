@@ -39,11 +39,7 @@ revoke all on public.connected_servers from public, anon, authenticated;
 grant all on public.connected_servers to service_role;
 grant select (id, user_id, name, panel, identifier, address, plan, renewal, version, sftp, created_at)
   on public.connected_servers to authenticated;
-grant insert (id, user_id, name, panel, identifier, token, address, plan, renewal, version, sftp)
-  on public.connected_servers to authenticated;
-grant update (name, panel, identifier, token, address, plan, renewal, version, sftp)
-  on public.connected_servers to authenticated;
-grant delete on public.connected_servers to authenticated;
+grant insert, update, delete on public.connected_servers to authenticated;
 
 drop policy if exists own_connected_servers_select on public.connected_servers;
 create policy own_connected_servers_select on public.connected_servers
